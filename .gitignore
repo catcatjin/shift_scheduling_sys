@@ -1,0 +1,29 @@
+# 虛擬環境
+.venv/
+
+# Python 快取
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# 環境變數（含機密）
+.env
+
+# 資料庫
+*.db
+
+# 測試覆蓋率
+.coverage
+htmlcov/
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
+
+# 暫存
+tmp/
