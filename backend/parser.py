@@ -1,6 +1,6 @@
 import json
-import anthropic
-from backend.config import ANTHROPIC_API_KEY, CLAUDE_MODEL, LLM_TIMEOUT
+import google.generativeai as genai
+from backend.config import GEMINI_API_KEY, GEMINI_MODEL, LLM_TIMEOUT
 
 SYSTEM_PROMPT = """你是護理排班助理，負責解析護理師的排班偏好。
 
@@ -49,17 +49,24 @@ def _week_to_date_range(week: str) -> str:
 
 
 def _call_llm(text: str, week_context: str) -> dict:
-    """呼叫 Claude API，回傳解析結果 dict"""
-    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-    user_message = f"{week_context}\n\n護理師輸入：{text}"
-    message = client.messages.create(
-        model=CLAUDE_MODEL,
-        max_tokens=512,
-        timeout=LLM_TIMEOUT,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_message}]
+    """呼叫 Gemini API，回傳解析結果 dict"""
+    genai.configure(api_key=GEMINI_API_KEY)
+    model = genai.GenerativeModel(
+        model_name=GEMINI_MODEL,
+        system_instruction=SYSTEM_PROMPT,
     )
-    raw = message.content[0].text.strip()
+    user_message = f"{week_context}\n\n護理師輸入：{text}"
+    response = model.generate_content(
+        user_message,
+        generation_config=genai.GenerationConfig(max_output_tokens=512),
+        request_options={"timeout": LLM_TIMEOUT},
+    )
+    raw = response.text.strip()
+    # 移除 Gemini 有時回傳的 markdown code block
+    if raw.startswith("```"):
+        raw = raw.split("```")[1]
+        if raw.startswith("json"):
+            raw = raw[4:]
     return json.loads(raw)
 
 
