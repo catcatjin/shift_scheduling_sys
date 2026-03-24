@@ -6,7 +6,10 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <h1>班表結果</h1>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+    <h1 style="margin:0">班表結果</h1>
+    <a href="/" style="font-size:0.9rem;color:#2563eb">← 返回偏好輸入</a>
+  </div>
   <div style="margin-bottom:12px">
     <label>週次：<input type="week" id="week-input" value="2026-W14"></label>
     <button class="btn-primary" style="margin-left:8px" onclick="loadSchedule()">載入班表</button>

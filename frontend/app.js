@@ -32,13 +32,15 @@ async function init() {
     }
     renderCalendar([]);
 
-    // 切換員工時清空解析結果，避免舊解析與新選員工錯位
+    // 切換員工時完整清空 UI，避免看到上一人的資料
     sel.addEventListener('change', () => {
       parsedResult = null;
-      const confirmBtn = document.getElementById('confirm-btn');
-      if (confirmBtn) confirmBtn.style.display = 'none';
-      const statusEl = document.getElementById('parse-status');
-      if (statusEl) statusEl.textContent = '';
+      document.getElementById('text-input').value = '';
+      document.getElementById('parse-status').textContent = '';
+      document.getElementById('confirm-btn').style.display = 'none';
+      document.getElementById('constraints-list').innerHTML = '<p style="color:#999;font-size:0.85rem">解析後顯示於此</p>';
+      document.getElementById('uncertain-list').innerHTML = '';
+      renderCalendar([]);
     });
   }
 
