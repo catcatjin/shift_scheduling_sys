@@ -31,6 +31,15 @@ async function init() {
       console.error('無法載入員工列表：', err);
     }
     renderCalendar([]);
+
+    // 切換員工時清空解析結果，避免舊解析與新選員工錯位
+    sel.addEventListener('change', () => {
+      parsedResult = null;
+      const confirmBtn = document.getElementById('confirm-btn');
+      if (confirmBtn) confirmBtn.style.display = 'none';
+      const statusEl = document.getElementById('parse-status');
+      if (statusEl) statusEl.textContent = '';
+    });
   }
 
   // 班表頁：自動載入班表
@@ -146,8 +155,8 @@ function renderConstraints(result) {
 // ---- 送出確認 ----
 async function handleConfirm() {
   if (!parsedResult) return;
-  // 使用當前選單的員工 ID，而非解析時的 ID，避免切換員工後資料不一致
-  const employeeId = document.getElementById('employee-select').value;
+  // 使用解析時的員工 ID，確保資料一致性
+  const employeeId = parsedResult.employee_id;
   const text = document.getElementById('text-input').value.trim();
 
   try {
