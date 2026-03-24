@@ -17,9 +17,11 @@ SHIFT_AFTERNOON = 2
 SHIFT_NIGHT = 3
 
 # MVP 固定人力需求（每班最低人數）
+# 注意：合計需小於 EMPLOYEES 總數（5），預留休假彈性
+# M=2, A=1, N=1 → 合計 4，每天至少 1 人可休假
 MIN_STAFF = {
-    SHIFT_MORNING: 3,
-    SHIFT_AFTERNOON: 2,
+    SHIFT_MORNING: 2,
+    SHIFT_AFTERNOON: 1,
     SHIFT_NIGHT: 1,
 }
 
