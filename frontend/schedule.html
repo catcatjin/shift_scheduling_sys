@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>護理排班 - 班表</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <h1>班表結果</h1>
+  <div style="margin-bottom:12px">
+    <label>週次：<input type="week" id="week-input" value="2026-W14"></label>
+    <button class="btn-primary" style="margin-left:8px" onclick="loadSchedule()">載入班表</button>
+    <button class="btn-success" style="margin-left:8px" onclick="triggerSolve()">開始排班</button>
+    <span id="status-badge" style="margin-left:16px;font-size:0.85rem"></span>
+  </div>
+  <div id="schedule-table"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>護理排班 - 偏好輸入</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <h1>護理排班系統 — 偏好輸入</h1>
+  <div style="margin-bottom:12px">
+    <label>護理師：
+      <select id="employee-select"></select>
+    </label>
+    <label style="margin-left:16px">週次：
+      <input type="week" id="week-input" value="2026-W14">
+    </label>
+  </div>
+
+  <div class="layout">
+    <!-- 左：輸入 -->
+    <div class="panel">
+      <h2>輸入備註</h2>
+      <textarea id="text-input" placeholder="例：我週三不能上班，其他時間盡量排早班"></textarea>
+      <button class="btn-primary" onclick="handleParse()">解析</button>
+      <div id="parse-status" style="margin-top:8px;font-size:0.85rem;color:#666"></div>
+    </div>
+
+    <!-- 中：解析結果 -->
+    <div class="panel">
+      <h2>解析結果</h2>
+      <div id="constraints-list"><p style="color:#999;font-size:0.85rem">解析後顯示於此</p></div>
+      <div id="uncertain-list"></div>
+      <button class="btn-success" style="margin-top:16px;display:none" id="confirm-btn" onclick="handleConfirm()">確認送出</button>
+    </div>
+
+    <!-- 右：日曆 -->
+    <div class="panel">
+      <h2>日曆預覽</h2>
+      <div class="calendar" id="calendar">
+        <div class="day-header">一</div>
+        <div class="day-header">二</div>
+        <div class="day-header">三</div>
+        <div class="day-header">四</div>
+        <div class="day-header">五</div>
+        <div class="day-header">六</div>
+        <div class="day-header">日</div>
+        <!-- 格子由 JS 動態產生 -->
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
