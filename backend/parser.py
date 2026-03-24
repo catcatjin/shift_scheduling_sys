@@ -20,6 +20,8 @@ weight 範圍：1（輕微偏好）到 5（強烈偏好）
 - 「不能上班」、「請假」、「有事」→ hard
 - 「盡量」、「希望」、「偏好」→ soft
 - 語意不明確 → uncertain（不要猜測）
+- 「X後」代表「X的隔天起到週日」：週一後=週二到週日(1~6)、週二後=週三到週日(2~6)、週三後=週四到週日(3~6)、週四後=週五到週日(4~6)、週五後=週六到週日(5~6)
+- 「X前」代表「週一到X的前一天」：週三前=週一到週二(0~1)、週五前=週一到週四(0~3)
 
 範例 1
 輸入：「我週三不能上班，其他時間盡量排早班」
@@ -31,7 +33,15 @@ weight 範圍：1（輕微偏好）到 5（強烈偏好）
 
 範例 3
 輸入：「我這週請假」
-輸出：{"hard": [{"day": null, "shift": null, "type": "unavailable", "note": "整週請假"}], "soft": [], "uncertain": []}"""
+輸出：{"hard": [{"day": null, "shift": null, "type": "unavailable", "note": "整週請假"}], "soft": [], "uncertain": []}
+
+範例 4
+輸入：「週三後不上班」
+輸出：{"hard": [{"day": 3, "shift": null, "type": "unavailable", "note": "週四不上班"}, {"day": 4, "shift": null, "type": "unavailable", "note": "週五不上班"}, {"day": 5, "shift": null, "type": "unavailable", "note": "週六不上班"}, {"day": 6, "shift": null, "type": "unavailable", "note": "週日不上班"}], "soft": [], "uncertain": []}
+
+範例 5
+輸入：「週五前都可以上班，週末不行」
+輸出：{"hard": [{"day": 5, "shift": null, "type": "unavailable", "note": "週六不上班"}, {"day": 6, "shift": null, "type": "unavailable", "note": "週日不上班"}], "soft": [], "uncertain": []}"""
 
 
 def _week_to_date_range(week: str) -> str:
