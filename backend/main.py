@@ -60,7 +60,9 @@ def solve_schedule(week: str):
             "soft": json.loads(row["soft"]),
         })
     result = solve(week=week, preferences=preferences)
-    save_schedule(week, result["status"], result)
+    # 只在求解成功時才儲存，避免 infeasible 結果覆蓋既有班表
+    if result["status"] in ("optimal", "feasible"):
+        save_schedule(week, result["status"], result)
     return result
 
 @app.get("/schedule")
