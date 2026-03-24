@@ -1,6 +1,6 @@
 fastapi==0.115.0
 uvicorn==0.30.0
-google-generativeai
+google-genai
 ortools==9.10.4067
 pydantic==2.8.0
 python-dotenv==1.0.1

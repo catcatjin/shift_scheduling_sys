@@ -1,5 +1,6 @@
 import json
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from backend.config import GEMINI_API_KEY, GEMINI_MODEL, LLM_TIMEOUT
 
 SYSTEM_PROMPT = """你是護理排班助理，負責解析護理師的排班偏好。
@@ -50,16 +51,16 @@ def _week_to_date_range(week: str) -> str:
 
 def _call_llm(text: str, week_context: str) -> dict:
     """呼叫 Gemini API，回傳解析結果 dict"""
-    genai.configure(api_key=GEMINI_API_KEY)
-    model = genai.GenerativeModel(
-        model_name=GEMINI_MODEL,
-        system_instruction=SYSTEM_PROMPT,
-    )
+    client = genai.Client(api_key=GEMINI_API_KEY)
     user_message = f"{week_context}\n\n護理師輸入：{text}"
-    response = model.generate_content(
-        user_message,
-        generation_config=genai.GenerationConfig(max_output_tokens=512),
-        request_options={"timeout": LLM_TIMEOUT},
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=user_message,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            max_output_tokens=512,
+            http_options=types.HttpOptions(timeout=LLM_TIMEOUT * 1000),
+        ),
     )
     raw = response.text.strip()
     # 移除 Gemini 有時回傳的 markdown code block
