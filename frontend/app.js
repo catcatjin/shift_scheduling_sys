@@ -203,6 +203,10 @@ async function triggerSolve() {
 
   try {
     const res = await fetch(`/solve?week=${week}`, { method: 'POST' });
+    if (!res.ok) {
+      statusBadge.textContent = `排班失敗（HTTP ${res.status}）`;
+      return;
+    }
     const data = await res.json();
     statusBadge.textContent = `狀態：${data.status}`;
 
