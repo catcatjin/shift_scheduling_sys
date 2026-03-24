@@ -4,20 +4,36 @@ const DAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
 
 let parsedResult = null;
 
+// ---- 工具函式 ----
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
 // ---- 初始化 ----
 async function init() {
-  const res = await fetch('/employees');
-  const { employees } = await res.json();
+  // 偏好輸入頁：載入員工列表
   const sel = document.getElementById('employee-select');
   if (sel) {
-    employees.forEach(e => {
-      const opt = document.createElement('option');
-      opt.value = e;
-      opt.textContent = e;
-      sel.appendChild(opt);
-    });
+    try {
+      const res = await fetch('/employees');
+      if (res.ok) {
+        const { employees } = await res.json();
+        employees.forEach(e => {
+          const opt = document.createElement('option');
+          opt.value = e;
+          opt.textContent = e;
+          sel.appendChild(opt);
+        });
+      }
+    } catch (err) {
+      console.error('無法載入員工列表：', err);
+    }
+    renderCalendar([]);
   }
-  renderCalendar([]);
+
+  // 班表頁：自動載入班表
   if (document.getElementById('schedule-table')) {
     loadSchedule();
   }
@@ -75,19 +91,28 @@ async function handleParse() {
   const week = document.getElementById('week-input').value;
   if (!text) return;
 
-  document.getElementById('parse-status').textContent = '解析中…';
+  const statusEl = document.getElementById('parse-status');
+  statusEl.textContent = '解析中…';
 
-  const res = await fetch('/parse', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ employee_id: employeeId, week, text }),
-  });
-  parsedResult = await res.json();
-  document.getElementById('parse-status').textContent = '解析完成';
-
-  renderConstraints(parsedResult);
-  applyConstraintsToCalendar(parsedResult);
-  document.getElementById('confirm-btn').style.display = 'inline-block';
+  try {
+    const res = await fetch('/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ employee_id: employeeId, week, text }),
+    });
+    if (!res.ok) {
+      statusEl.textContent = `解析失敗（HTTP ${res.status}）`;
+      return;
+    }
+    parsedResult = await res.json();
+    statusEl.textContent = '解析完成';
+    renderConstraints(parsedResult);
+    applyConstraintsToCalendar(parsedResult);
+    document.getElementById('confirm-btn').style.display = 'inline-block';
+  } catch (err) {
+    statusEl.textContent = '解析服務暫時無法使用，請稍後再試';
+    console.error('parse error:', err);
+  }
 }
 
 function renderConstraints(result) {
@@ -121,57 +146,125 @@ function renderConstraints(result) {
 // ---- 送出確認 ----
 async function handleConfirm() {
   if (!parsedResult) return;
+  // 使用當前選單的員工 ID，而非解析時的 ID，避免切換員工後資料不一致
+  const employeeId = document.getElementById('employee-select').value;
   const text = document.getElementById('text-input').value.trim();
-  await fetch('/confirm', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      employee_id: parsedResult.employee_id,
-      week: parsedResult.week,
-      hard: parsedResult.hard,
-      soft: parsedResult.soft,
-      original_text: text,
-    }),
-  });
-  alert('偏好已送出！');
+
+  try {
+    const res = await fetch('/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        employee_id: employeeId,
+        week: parsedResult.week,
+        hard: parsedResult.hard,
+        soft: parsedResult.soft,
+        original_text: text,
+      }),
+    });
+    if (!res.ok) {
+      alert(`送出失敗（HTTP ${res.status}）`);
+      return;
+    }
+    alert('偏好已送出！');
+    // 重置頁面狀態
+    document.getElementById('confirm-btn').style.display = 'none';
+    document.getElementById('parse-status').textContent = '已送出';
+  } catch (err) {
+    alert('送出失敗，請稍後再試');
+    console.error('confirm error:', err);
+  }
 }
 
 // ---- 班表頁 ----
 async function loadSchedule() {
-  const week = document.getElementById('week-input').value;
-  const res = await fetch(`/schedule?week=${week}`);
-  if (!res.ok) {
-    document.getElementById('schedule-table').innerHTML = '<p>尚未排班</p>';
-    return;
+  const weekEl = document.getElementById('week-input');
+  if (!weekEl) return;
+  const week = weekEl.value;
+
+  try {
+    const res = await fetch(`/schedule?week=${week}`);
+    if (!res.ok) {
+      document.getElementById('schedule-table').innerHTML = '<p>尚未排班</p>';
+      return;
+    }
+    const data = await res.json();
+    renderSchedule(data);
+  } catch (err) {
+    document.getElementById('schedule-table').innerHTML = '<p>無法載入班表，請確認伺服器狀態</p>';
+    console.error('loadSchedule error:', err);
   }
-  const data = await res.json();
-  renderSchedule(data);
 }
 
 async function triggerSolve() {
   const week = document.getElementById('week-input').value;
-  document.getElementById('status-badge').textContent = '排班中…';
-  const res = await fetch(`/solve?week=${week}`, { method: 'POST' });
-  const data = await res.json();
-  document.getElementById('status-badge').textContent = `狀態：${data.status}`;
-  renderSchedule(data);
+  const statusBadge = document.getElementById('status-badge');
+  statusBadge.textContent = '排班中…';
+
+  try {
+    const res = await fetch(`/solve?week=${week}`, { method: 'POST' });
+    const data = await res.json();
+    statusBadge.textContent = `狀態：${data.status}`;
+
+    if (data.status === 'infeasible') {
+      const table = document.getElementById('schedule-table');
+      const conflicts = data.conflicts && data.conflicts.length > 0
+        ? data.conflicts.join('；')
+        : '請護理長放寬硬性限制後重試';
+      table.innerHTML = `<p style="color:#991b1b">無法排班：${escapeHtml(conflicts)}</p>`;
+      return;
+    }
+
+    if (data.schedule && data.schedule.length > 0) {
+      renderSchedule(data);
+    } else {
+      document.getElementById('schedule-table').innerHTML = '<p>排班結果為空</p>';
+    }
+  } catch (err) {
+    statusBadge.textContent = '排班失敗';
+    console.error('triggerSolve error:', err);
+  }
 }
 
 function renderSchedule(data) {
   const table = document.getElementById('schedule-table');
   if (!table) return;
-  let html = '<table border="1" style="border-collapse:collapse;width:100%">';
-  html += '<tr><th>護理師</th>' + DAY_HEADERS.map(d => `<th>${d}</th>`).join('') + '</tr>';
-  data.schedule.forEach(entry => {
-    html += `<tr><td style="padding:6px">${entry.employee_id}</td>`;
-    entry.days.forEach(shift => {
-      const label = SHIFT_LABELS[shift] || shift;
-      html += `<td class="day-cell shift-${shift}" style="text-align:center;padding:6px">${label}</td>`;
-    });
-    html += '</tr>';
+
+  // 使用 DOM API 避免 XSS，不使用 innerHTML 拼接伺服器資料
+  const tbl = document.createElement('table');
+  tbl.setAttribute('border', '1');
+  tbl.style.cssText = 'border-collapse:collapse;width:100%';
+
+  // 表頭
+  const thead = tbl.createTHead();
+  const headerRow = thead.insertRow();
+  const thName = document.createElement('th');
+  thName.textContent = '護理師';
+  headerRow.appendChild(thName);
+  DAY_HEADERS.forEach(d => {
+    const th = document.createElement('th');
+    th.textContent = d;
+    headerRow.appendChild(th);
   });
-  html += '</table>';
-  table.innerHTML = html;
+
+  // 資料列
+  const tbody = tbl.createTBody();
+  (data.schedule || []).forEach(entry => {
+    const row = tbody.insertRow();
+    const tdName = row.insertCell();
+    tdName.style.padding = '6px';
+    tdName.textContent = entry.employee_id;  // textContent 自動 escape
+
+    (entry.days || []).forEach(shift => {
+      const td = row.insertCell();
+      td.className = `day-cell shift-${shift}`;
+      td.style.cssText = 'text-align:center;padding:6px';
+      td.textContent = SHIFT_LABELS[shift] || shift;  // textContent 自動 escape
+    });
+  });
+
+  table.innerHTML = '';
+  table.appendChild(tbl);
 }
 
 init();
