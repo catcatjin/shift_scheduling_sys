@@ -1,0 +1,77 @@
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+import json
+import os
+
+from backend.config import EMPLOYEES
+from backend.models import ParseRequest, ParseResponse, ConfirmRequest, ScheduleResponse
+from backend.parser import parse_preference
+from backend.solver import solve
+from backend.database import init_db, save_preference, get_preferences, save_schedule, get_schedule
+
+app = FastAPI(title="護理排班 MVP")
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+# --- 靜態檔案（前端）--- 只在 frontend 目錄存在時掛載
+if os.path.isdir("frontend"):
+    app.mount("/static", StaticFiles(directory="frontend"), name="static")
+
+    @app.get("/")
+    def root():
+        return FileResponse("frontend/index.html")
+
+    @app.get("/schedule-page")
+    def schedule_page():
+        return FileResponse("frontend/schedule.html")
+
+# --- API ---
+
+@app.post("/parse", response_model=ParseResponse)
+def parse(req: ParseRequest):
+    """解析護理師自然語言輸入，回傳結構化約束（不儲存）"""
+    result = parse_preference(req.employee_id, req.week, req.text)
+    return result
+
+@app.post("/confirm")
+def confirm(req: ConfirmRequest):
+    """儲存護理師偏好（覆蓋舊資料）"""
+    save_preference(
+        employee_id=req.employee_id,
+        week=req.week,
+        hard=[h.model_dump() for h in req.hard],
+        soft=[s.model_dump() for s in req.soft],
+        original_text=req.original_text,
+    )
+    return {"status": "ok"}
+
+@app.post("/solve")
+def solve_schedule(week: str):
+    """護理長觸發排班求解（同步，最多 30 秒）"""
+    prefs_rows = get_preferences(week)
+    preferences = []
+    for row in prefs_rows:
+        preferences.append({
+            "employee_id": row["employee_id"],
+            "hard": json.loads(row["hard"]),
+            "soft": json.loads(row["soft"]),
+        })
+    result = solve(week=week, preferences=preferences)
+    save_schedule(week, result["status"], result)
+    return result
+
+@app.get("/schedule")
+def get_latest_schedule(week: str):
+    """取得指定週的排班結果"""
+    result = get_schedule(week)
+    if result is None:
+        raise HTTPException(status_code=404, detail="尚未排班")
+    return result
+
+@app.get("/employees")
+def list_employees():
+    """回傳 MVP 固定員工列表"""
+    return {"employees": EMPLOYEES}
