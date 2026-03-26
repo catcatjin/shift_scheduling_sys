@@ -10,22 +10,24 @@ def get_conn():
 
 
 def init_db():
-    """建立資料表（若不存在）"""
+    """建立資料表（DROP & RECREATE，MVP 無生產資料）"""
     with get_conn() as conn:
+        conn.execute("DROP TABLE IF EXISTS preferences")
+        conn.execute("DROP TABLE IF EXISTS schedules")
         conn.execute("""
-            CREATE TABLE IF NOT EXISTS preferences (
-                employee_id TEXT NOT NULL,
-                week        TEXT NOT NULL,
-                hard        TEXT NOT NULL,
-                soft        TEXT NOT NULL,
+            CREATE TABLE preferences (
+                employee_id   TEXT NOT NULL,
+                period        TEXT NOT NULL,
+                hard          TEXT NOT NULL,
+                soft          TEXT NOT NULL,
                 original_text TEXT NOT NULL,
-                updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
-                PRIMARY KEY (employee_id, week)
+                updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (employee_id, period)
             )
         """)
         conn.execute("""
-            CREATE TABLE IF NOT EXISTS schedules (
-                week       TEXT PRIMARY KEY,
+            CREATE TABLE schedules (
+                period     TEXT PRIMARY KEY,
                 status     TEXT NOT NULL,
                 result     TEXT NOT NULL,
                 solved_at  TEXT NOT NULL DEFAULT (datetime('now'))
@@ -33,39 +35,39 @@ def init_db():
         """)
 
 
-def save_preference(employee_id: str, week: str, hard: list, soft: list, original_text: str):
+def save_preference(employee_id: str, period: str, hard: list, soft: list, original_text: str):
     """儲存或覆蓋護理師偏好"""
     with get_conn() as conn:
         conn.execute("""
             INSERT OR REPLACE INTO preferences
-                (employee_id, week, hard, soft, original_text, updated_at)
+                (employee_id, period, hard, soft, original_text, updated_at)
             VALUES (?, ?, ?, ?, ?, datetime('now'))
-        """, (employee_id, week, json.dumps(hard), json.dumps(soft), original_text))
+        """, (employee_id, period, json.dumps(hard), json.dumps(soft), original_text))
 
 
-def get_preferences(week: str) -> list[dict]:
-    """取得指定週所有護理師的偏好"""
+def get_preferences(period: str) -> list[dict]:
+    """取得指定排班週期所有護理師的偏好"""
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM preferences WHERE week = ?", (week,)
+            "SELECT * FROM preferences WHERE period = ?", (period,)
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def save_schedule(week: str, status: str, result: dict):
+def save_schedule(period: str, status: str, result: dict):
     """儲存排班結果"""
     with get_conn() as conn:
         conn.execute("""
-            INSERT OR REPLACE INTO schedules (week, status, result, solved_at)
+            INSERT OR REPLACE INTO schedules (period, status, result, solved_at)
             VALUES (?, ?, ?, datetime('now'))
-        """, (week, status, json.dumps(result)))
+        """, (period, status, json.dumps(result)))
 
 
-def get_schedule(week: str) -> dict | None:
-    """取得指定週的排班結果"""
+def get_schedule(period: str) -> dict | None:
+    """取得指定排班週期的排班結果"""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT * FROM schedules WHERE week = ?", (week,)
+            "SELECT * FROM schedules WHERE period = ?", (period,)
         ).fetchone()
     if row is None:
         return None
