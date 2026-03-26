@@ -40,12 +40,17 @@ DB schema 不變（`day` 欄位本來就是 integer），只有語意改變。
 #### `GET /preferences?period=...`
 取得該 period 所有護理師的偏好，供排班頁顯示格子。
 
-```
+```json
 回應：[
   {
     "employee_id": "nurse_01",
-    "hard": [...],
-    "soft": [...],
+    "period": "2026-03-01_2026-03-31",
+    "hard": [
+      {"day": 4, "shift": null, "type": "unavailable", "note": "3/5 不能上班"}
+    ],
+    "soft": [
+      {"day": 7, "shift": "M", "weight": 3, "note": "3/8 偏好早班"}
+    ],
     "original_text": "..."
   },
   ...
@@ -57,7 +62,7 @@ DB schema 不變（`day` 欄位本來就是 integer），只有語意改變。
 #### `POST /clear?period=...`
 清除該 period 的所有偏好與班表。
 
-```
+```json
 回應：{"status": "ok", "cleared_preferences": 12, "cleared_schedules": 1}
 ```
 
@@ -74,14 +79,15 @@ DB schema 不變（`day` 欄位本來就是 integer），只有語意改變。
 
 ### 3.2 Period context 提供日期對照表
 
-`_period_to_date_context()` 額外輸出前幾天的對照，幫助 Gemini 計算索引：
+`_period_to_date_context()` 輸出**完整** calendar day 對照表（每一天都列出），幫助 Gemini 計算索引：
 
 ```
 排班期間：2026-03-01_2026-03-31（共 31 天）
-day 索引對照：
+day 索引對照（完整列表）：
   day 0 = 2026-03-01（週日）
   day 1 = 2026-03-02（週一）
-  ...
+  day 2 = 2026-03-03（週二）
+  ...（每天一列，共 31 行）
   day 30 = 2026-03-31（週二）
 ```
 
@@ -184,7 +190,12 @@ nurse_02  夜②  -    -   ...  -
 [儲存]  [取消]
 ```
 
-儲存時呼叫 `/confirm` 覆蓋該護理師偏好，格子即時更新。
+儲存邏輯：
+1. 從 `GET /preferences` 取得該護理師目前的完整 hard/soft 陣列
+2. 依選單結果更新對應 day 的條目（新增、修改或刪除）
+3. 呼叫 `POST /confirm` 傳入完整更新後的 hard/soft 陣列（整筆覆蓋）
+
+**單格單約束原則**：同一天只允許一個有效約束（硬約束或軟偏好擇一）。儲存時若已有同 day 的舊條目，先從陣列移除再插入新條目。選「無偏好」時移除該 day 的所有條目。格子即時更新。
 
 #### 清除所有資料
 
@@ -205,13 +216,38 @@ schedule.html 載入時同時呼叫 `loadPreferences()` 與 `loadSchedule()`。
 
 ## 六、測試策略
 
-1. **Parser tests**：新增測試驗證 calendar day index 輸出；驗證星期敘述列為 uncertain
-2. **Solver tests**：更新現有測試，偏好改用 calendar day index；移除 weekday 相關斷言
-3. **API tests**：新增 `GET /preferences` 與 `POST /clear` 測試
+1. **Parser tests**：
+   - 驗證「3月5日不能上班」→ `hard[0].day == 4`（period 從 3/1 起算）
+   - 驗證「週三不能上班」→ `uncertain` 非空
+   - 驗證 `day: null` 全 period 套用仍正確
+
+2. **Solver tests**：
+   - 更新所有現有偏好測試，`day` 改為 calendar day index（0-based）
+   - 新增：`day` 超出 period 範圍時自動忽略（不報錯）
+   - 新增：`day: null` 套用至全部天數
+
+3. **API tests**：
+   - `GET /preferences`：回傳所有 12 位護理師條目（含無偏好者）
+   - `POST /clear`：清除後 preferences 和 schedules 均為空
+   - `GET /schedule` 清除後回傳 404
 
 ---
 
-## 七、已知限制（v3 不處理）
+## 七、demo_data.py 更新
 
-- `day: null` 的偏好在格子上顯示為「所有格子」，護理長無法從格子上直接看出這是「全 period 套用」還是「每格個別設定」
-- 護理師文字輸入後的 demo_data.py 示範資料仍為 weekday-based（day 0~6），需在 v3 啟動後手動更新或重新設計
+v3 同步更新 `demo_data.py`，將 weekday-based 的 `day` 值改為 calendar day index（以 `2026-03-01` 為 period 起算）：
+
+| 員工 | v2 day | v3 day（以 3/1 起算） | 說明 |
+|------|--------|----------------------|------|
+| nurse_03 | day:4（週五） | day:5,12,19,26（3/6,13,20,27） | 週五夜班不可 → 展開為具體日期 |
+| nurse_04 | day:5（週六） | day:6,13,20,27 | 週六偏好休 |
+| nurse_07 | day:5,6（週六日） | day:6,13,20,27（週六）+ day:0,7,14,21,28（週日） | 週末整天不可 |
+| nurse_09 | day:2（週三） | day:3,10,17,24（3/4,11,18,25） | 週三整天不可 |
+| nurse_11 | day:0,1（週一二夜） | day:1,8,15,22,29（週一）+ day:2,9,16,23,30（週二） | 週一二夜班不可 |
+
+weekday → calendar days 的展開由開發者手動計算並寫入 demo_data.py（一次性工作）。
+
+## 八、已知限制（v3 不處理）
+
+- `day: null` 的格子顯示為「所有格子淡色標記」，護理長點擊後選單顯示目前狀態，儲存後會以單天條目取代全局約束（接受此行為）
+- 護理師偏好輸入頁的文字範例需更新提示語，引導輸入具體日期而非星期
