@@ -9,6 +9,7 @@ from backend.models import ParseRequest, ParseResponse, ConfirmRequest, Schedule
 from backend.parser import parse_preference
 from backend.solver import solve
 from backend.database import init_db, save_preference, get_preferences, save_schedule, get_schedule
+from backend.demo_data import DEMO_PREFERENCES
 
 app = FastAPI(title="護理排班 MVP")
 
@@ -33,7 +34,7 @@ if os.path.isdir("frontend"):
 @app.post("/parse", response_model=ParseResponse)
 def parse(req: ParseRequest):
     """解析護理師自然語言輸入，回傳結構化約束（不儲存）"""
-    result = parse_preference(req.employee_id, req.week, req.text)
+    result = parse_preference(req.employee_id, req.period, req.text)
     return result
 
 @app.post("/confirm")
@@ -41,7 +42,7 @@ def confirm(req: ConfirmRequest):
     """儲存護理師偏好（覆蓋舊資料）"""
     save_preference(
         employee_id=req.employee_id,
-        week=req.week,
+        period=req.period,
         hard=[h.model_dump() for h in req.hard],
         soft=[s.model_dump() for s in req.soft],
         original_text=req.original_text,
@@ -49,9 +50,9 @@ def confirm(req: ConfirmRequest):
     return {"status": "ok"}
 
 @app.post("/solve")
-def solve_schedule(week: str):
-    """護理長觸發排班求解（同步，最多 30 秒）"""
-    prefs_rows = get_preferences(week)
+def solve_schedule(period: str):
+    """護理長觸發排班求解（同步，最多 60 秒）"""
+    prefs_rows = get_preferences(period)
     preferences = []
     for row in prefs_rows:
         preferences.append({
@@ -59,21 +60,34 @@ def solve_schedule(week: str):
             "hard": json.loads(row["hard"]),
             "soft": json.loads(row["soft"]),
         })
-    result = solve(week=week, preferences=preferences)
+    result = solve(period=period, preferences=preferences)
     # 只在求解成功時才儲存，避免 infeasible 結果覆蓋既有班表
     if result["status"] in ("optimal", "feasible"):
-        save_schedule(week, result["status"], result)
+        save_schedule(period, result["status"], result)
     return result
 
 @app.get("/schedule")
-def get_latest_schedule(week: str):
-    """取得指定週的排班結果"""
-    result = get_schedule(week)
+def get_latest_schedule(period: str):
+    """取得指定排班週期的班表結果"""
+    result = get_schedule(period)
     if result is None:
         raise HTTPException(status_code=404, detail="尚未排班")
     return result
 
 @app.get("/employees")
 def list_employees():
-    """回傳 MVP 固定員工列表"""
+    """回傳員工列表"""
     return {"employees": EMPLOYEES}
+
+@app.post("/seed-demo")
+def seed_demo(period: str):
+    """載入示範偏好資料至 DB（覆蓋同 period 舊資料）"""
+    for pref in DEMO_PREFERENCES:
+        save_preference(
+            employee_id=pref["employee_id"],
+            period=period,
+            hard=pref["hard"],
+            soft=pref["soft"],
+            original_text=pref["original_text"],
+        )
+    return {"status": "ok", "seeded": len(DEMO_PREFERENCES)}

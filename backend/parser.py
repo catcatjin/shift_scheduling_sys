@@ -44,25 +44,25 @@ weight 範圍：1（輕微偏好）到 5（強烈偏好）
 輸出：{"hard": [{"day": 5, "shift": null, "type": "unavailable", "note": "週六不上班"}, {"day": 6, "shift": null, "type": "unavailable", "note": "週日不上班"}], "soft": [], "uncertain": []}"""
 
 
-def _week_to_date_range(week: str) -> str:
-    """將 ISO 週（如 2026-W14）展開為實際日期範圍字串"""
-    from datetime import datetime, timedelta
-    year, w = week.split("-W")
-    monday = datetime.strptime(f"{year}-W{w}-1", "%Y-W%W-%w")
-    sunday = monday + timedelta(days=6)
+def _period_to_date_context(period: str) -> str:
+    """將 period 字串展開為護理師友善的日期上下文"""
+    from datetime import datetime
+    start_str, end_str = period.split("_")
+    start = datetime.strptime(start_str, "%Y-%m-%d")
+    end = datetime.strptime(end_str, "%Y-%m-%d")
     today = datetime.now().strftime("%Y年%m月%d日")
     return (
-        f"排班週次：{week}\n"
-        f"本週日期範圍：{monday.strftime('%Y年%m月%d日')}（週一）"
-        f"～ {sunday.strftime('%Y年%m月%d日')}（週日）\n"
+        f"排班期間：{period}\n"
+        f"開始日期：{start.strftime('%Y年%m月%d日')}（{['週一','週二','週三','週四','週五','週六','週日'][start.weekday()]}）\n"
+        f"結束日期：{end.strftime('%Y年%m月%d日')}（{['週一','週二','週三','週四','週五','週六','週日'][end.weekday()]}）\n"
         f"今天日期：{today}"
     )
 
 
-def _call_llm(text: str, week_context: str) -> dict:
+def _call_llm(text: str, period_context: str) -> dict:
     """呼叫 Gemini API，回傳解析結果 dict"""
     client = genai.Client(api_key=GEMINI_API_KEY)
-    user_message = f"{week_context}\n\n護理師輸入：{text}"
+    user_message = f"{period_context}\n\n護理師輸入：{text}"
     response = client.models.generate_content(
         model=GEMINI_MODEL,
         contents=user_message,
@@ -81,21 +81,21 @@ def _call_llm(text: str, week_context: str) -> dict:
     return json.loads(raw)
 
 
-def parse_preference(employee_id: str, week: str, text: str) -> dict:
+def parse_preference(employee_id: str, period: str, text: str) -> dict:
     """
     解析護理師自然語言輸入。
     失敗時回傳 uncertain，不拋出例外。
     """
     base = {
         "employee_id": employee_id,
-        "week": week,
+        "period": period,
         "hard": [],
         "soft": [],
         "uncertain": [],
     }
     try:
-        week_context = _week_to_date_range(week)
-        result = _call_llm(text, week_context)
+        period_context = _period_to_date_context(period)
+        result = _call_llm(text, period_context)
         base["hard"] = result.get("hard", [])
         base["soft"] = result.get("soft", [])
         base["uncertain"] = result.get("uncertain", [])
