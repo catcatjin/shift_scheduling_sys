@@ -1,6 +1,8 @@
 // 班別顯示設定
 const SHIFT_LABELS = { O: '休', M: '早', A: '午', N: '夜' };
-const DAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
+const SHIFT_COLORS = { O: '#e5e7eb', M: '#bbf7d0', A: '#fef08a', N: '#e9d5ff' };
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
+const DAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日']; // 日曆預覽用
 
 let parsedResult = null;
 
@@ -9,6 +11,12 @@ function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;
   return div.innerHTML;
+}
+
+function getPeriod() {
+  const s = document.getElementById('start-date').value;
+  const e = document.getElementById('end-date').value;
+  return `${s}_${e}`;
 }
 
 // ---- 初始化 ----
@@ -50,11 +58,10 @@ async function init() {
   }
 }
 
-// ---- 日曆渲染 ----
+// ---- 日曆渲染（偏好輸入頁，固定 7 格）----
 function renderCalendar(hardDays) {
   const cal = document.getElementById('calendar');
   if (!cal) return;
-  // 清除舊格子（保留 header）
   const cells = cal.querySelectorAll('.day-cell');
   cells.forEach(c => c.remove());
   for (let d = 0; d < 7; d++) {
@@ -99,7 +106,7 @@ function applyConstraintsToCalendar(result) {
 async function handleParse() {
   const text = document.getElementById('text-input').value.trim();
   const employeeId = document.getElementById('employee-select').value;
-  const week = document.getElementById('week-input').value;
+  const period = getPeriod();
   if (!text) return;
 
   const statusEl = document.getElementById('parse-status');
@@ -109,7 +116,7 @@ async function handleParse() {
     const res = await fetch('/parse', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ employee_id: employeeId, week, text }),
+      body: JSON.stringify({ employee_id: employeeId, period, text }),
     });
     if (!res.ok) {
       statusEl.textContent = `解析失敗（HTTP ${res.status}）`;
@@ -157,7 +164,6 @@ function renderConstraints(result) {
 // ---- 送出確認 ----
 async function handleConfirm() {
   if (!parsedResult) return;
-  // 使用解析時的員工 ID，確保資料一致性
   const employeeId = parsedResult.employee_id;
   const text = document.getElementById('text-input').value.trim();
 
@@ -167,7 +173,7 @@ async function handleConfirm() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         employee_id: employeeId,
-        week: parsedResult.week,
+        period: parsedResult.period,
         hard: parsedResult.hard,
         soft: parsedResult.soft,
         original_text: text,
@@ -178,7 +184,6 @@ async function handleConfirm() {
       return;
     }
     alert('偏好已送出！');
-    // 重置頁面狀態
     document.getElementById('confirm-btn').style.display = 'none';
     document.getElementById('parse-status').textContent = '已送出';
   } catch (err) {
@@ -189,31 +194,46 @@ async function handleConfirm() {
 
 // ---- 班表頁 ----
 async function loadSchedule() {
-  const weekEl = document.getElementById('week-input');
-  if (!weekEl) return;
-  const week = weekEl.value;
+  const period = getPeriod();
+  const tableEl = document.getElementById('schedule-table');
+  if (!tableEl) return;
 
   try {
-    const res = await fetch(`/schedule?week=${week}`);
+    const res = await fetch(`/schedule?period=${period}`);
     if (!res.ok) {
-      document.getElementById('schedule-table').innerHTML = '<p>尚未排班</p>';
+      tableEl.innerHTML = '<p>尚未排班，請先載入示範資料並按「開始排班」</p>';
       return;
     }
     const data = await res.json();
     renderSchedule(data);
   } catch (err) {
-    document.getElementById('schedule-table').innerHTML = '<p>無法載入班表，請確認伺服器狀態</p>';
+    tableEl.innerHTML = '<p>無法載入班表，請確認伺服器狀態</p>';
     console.error('loadSchedule error:', err);
   }
 }
 
+async function seedDemo() {
+  const period = getPeriod();
+  try {
+    const res = await fetch(`/seed-demo?period=${period}`, { method: 'POST' });
+    if (!res.ok) {
+      alert(`載入失敗（HTTP ${res.status}）`);
+      return;
+    }
+    alert('示範資料已載入，可按「開始排班」');
+  } catch (err) {
+    alert('載入失敗，請確認伺服器狀態');
+    console.error('seedDemo error:', err);
+  }
+}
+
 async function triggerSolve() {
-  const week = document.getElementById('week-input').value;
+  const period = getPeriod();
   const statusBadge = document.getElementById('status-badge');
   statusBadge.textContent = '排班中…';
 
   try {
-    const res = await fetch(`/solve?week=${week}`, { method: 'POST' });
+    const res = await fetch(`/solve?period=${period}`, { method: 'POST' });
     if (!res.ok) {
       statusBadge.textContent = `排班失敗（HTTP ${res.status}）`;
       return;
@@ -222,11 +242,11 @@ async function triggerSolve() {
     statusBadge.textContent = `狀態：${data.status}`;
 
     if (data.status === 'infeasible') {
-      const table = document.getElementById('schedule-table');
+      const tableEl = document.getElementById('schedule-table');
       const conflicts = data.conflicts && data.conflicts.length > 0
         ? data.conflicts.join('；')
         : '請護理長放寬硬性限制後重試';
-      table.innerHTML = `<p style="color:#991b1b">無法排班：${escapeHtml(conflicts)}</p>`;
+      tableEl.innerHTML = `<p style="color:#991b1b">無法排班：${escapeHtml(conflicts)}</p>`;
       return;
     }
 
@@ -241,24 +261,50 @@ async function triggerSolve() {
   }
 }
 
+// ---- 班表渲染（護理師縱軸 × 日期橫軸）----
 function renderSchedule(data) {
-  const table = document.getElementById('schedule-table');
-  if (!table) return;
+  const tableEl = document.getElementById('schedule-table');
+  if (!tableEl) return;
 
-  // 使用 DOM API 避免 XSS，不使用 innerHTML 拼接伺服器資料
+  // 解析 period 產生日期標題列
+  const period = data.period || getPeriod();
+  const [startStr, endStr] = period.split('_');
+  const start = new Date(startStr + 'T00:00:00');
+  const end = new Date(endStr + 'T00:00:00');
+  const numDays = Math.round((end - start) / 86400000) + 1;
+
+  // 建立日期標題陣列：["3/1 一", "3/2 二", ...]
+  const dateHeaders = [];
+  for (let i = 0; i < numDays; i++) {
+    const d = new Date(start.getTime() + i * 86400000);
+    const month = d.getMonth() + 1;
+    const day = d.getDate();
+    const weekday = WEEKDAY_LABELS[d.getDay() === 0 ? 6 : d.getDay() - 1];
+    dateHeaders.push(`${month}/${day} ${weekday}`);
+  }
+
+  // 外層捲動容器
+  const wrapper = document.createElement('div');
+  wrapper.id = 'schedule-table-wrapper';
+  wrapper.style.overflowX = 'auto';
+  wrapper.style.maxWidth = '100%';
+
   const tbl = document.createElement('table');
-  tbl.setAttribute('border', '1');
-  tbl.style.cssText = 'border-collapse:collapse;width:100%';
+  tbl.style.cssText = 'border-collapse:collapse;white-space:nowrap';
 
   // 表頭
   const thead = tbl.createTHead();
   const headerRow = thead.insertRow();
+
   const thName = document.createElement('th');
   thName.textContent = '護理師';
+  thName.style.cssText = 'padding:6px 10px;background:#f0f0f0;border:1px solid #ccc;position:sticky;left:0;z-index:2';
   headerRow.appendChild(thName);
-  DAY_HEADERS.forEach(d => {
+
+  dateHeaders.forEach(label => {
     const th = document.createElement('th');
-    th.textContent = d;
+    th.textContent = label;
+    th.style.cssText = 'padding:4px 6px;background:#f0f0f0;border:1px solid #ccc;font-size:0.8rem;min-width:48px';
     headerRow.appendChild(th);
   });
 
@@ -266,20 +312,21 @@ function renderSchedule(data) {
   const tbody = tbl.createTBody();
   (data.schedule || []).forEach(entry => {
     const row = tbody.insertRow();
+
     const tdName = row.insertCell();
-    tdName.style.padding = '6px';
     tdName.textContent = entry.employee_id;  // textContent 自動 escape
+    tdName.style.cssText = 'padding:4px 10px;border:1px solid #ccc;font-weight:bold;background:#fff;position:sticky;left:0;z-index:1';
 
     (entry.days || []).forEach(shift => {
       const td = row.insertCell();
-      td.className = `day-cell shift-${shift}`;
-      td.style.cssText = 'text-align:center;padding:6px';
       td.textContent = SHIFT_LABELS[shift] || shift;  // textContent 自動 escape
+      td.style.cssText = `text-align:center;padding:4px 6px;border:1px solid #ccc;background:${SHIFT_COLORS[shift] || '#fff'}`;
     });
   });
 
-  table.innerHTML = '';
-  table.appendChild(tbl);
+  wrapper.appendChild(tbl);
+  tableEl.innerHTML = '';
+  tableEl.appendChild(wrapper);
 }
 
 init();

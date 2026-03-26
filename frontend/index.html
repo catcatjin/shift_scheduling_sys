@@ -14,8 +14,11 @@
     <label>護理師：
       <select id="employee-select"></select>
     </label>
-    <label style="margin-left:16px">週次：
-      <input type="week" id="week-input" value="2026-W14">
+    <label style="margin-left:16px">開始日期：
+      <input type="date" id="start-date" value="2026-03-01">
+    </label>
+    <label style="margin-left:8px">結束日期：
+      <input type="date" id="end-date" value="2026-03-31">
     </label>
   </div>
 
@@ -38,7 +41,7 @@
 
     <!-- 右：日曆 -->
     <div class="panel">
-      <h2>日曆預覽</h2>
+      <h2>日曆預覽（星期偏好）</h2>
       <div class="calendar" id="calendar">
         <div class="day-header">一</div>
         <div class="day-header">二</div>

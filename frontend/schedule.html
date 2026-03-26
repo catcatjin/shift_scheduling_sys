@@ -4,17 +4,38 @@
   <meta charset="UTF-8">
   <title>護理排班 - 班表</title>
   <link rel="stylesheet" href="/static/style.css">
+  <style>
+    /* 班表橫向捲動容器 */
+    #schedule-table-wrapper {
+      overflow-x: auto;
+      max-width: 100%;
+    }
+    /* 護理師名稱欄固定在左側 */
+    #schedule-table-wrapper table td:first-child,
+    #schedule-table-wrapper table th:first-child {
+      position: sticky;
+      left: 0;
+      background: #fff;
+      z-index: 1;
+      border-right: 2px solid #ccc;
+    }
+    #schedule-table-wrapper table th:first-child {
+      background: #f0f0f0;
+    }
+  </style>
 </head>
 <body>
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
     <h1 style="margin:0">班表結果</h1>
     <a href="/" style="font-size:0.9rem;color:#2563eb">← 返回偏好輸入</a>
   </div>
-  <div style="margin-bottom:12px">
-    <label>週次：<input type="week" id="week-input" value="2026-W14"></label>
-    <button class="btn-primary" style="margin-left:8px" onclick="loadSchedule()">載入班表</button>
-    <button class="btn-success" style="margin-left:8px" onclick="triggerSolve()">開始排班</button>
-    <span id="status-badge" style="margin-left:16px;font-size:0.85rem"></span>
+  <div style="margin-bottom:12px;display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+    <label>開始日期：<input type="date" id="start-date" value="2026-03-01"></label>
+    <label>結束日期：<input type="date" id="end-date" value="2026-03-31"></label>
+    <button class="btn-primary" onclick="seedDemo()">載入示範資料</button>
+    <button class="btn-success" onclick="triggerSolve()">開始排班</button>
+    <button onclick="loadSchedule()">載入班表</button>
+    <span id="status-badge" style="font-size:0.85rem"></span>
   </div>
   <div id="schedule-table"></div>
   <script src="/static/app.js"></script>
