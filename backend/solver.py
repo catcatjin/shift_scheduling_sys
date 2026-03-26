@@ -96,7 +96,8 @@ def solve(period: str, preferences: list[dict]) -> dict:
         tail_days = range(tail_start, num_days)
         tail_night_max = max(1, round(4 * remainder / 7))
         for e in range(num_employees):
-            model.add(sum(work[e, SHIFT_OFF, d] for d in tail_days) >= 1)
+            # 尾巴不加休假下限（MIN_STAFF 限制 + 天數不足會導致無解）
+            # 休假需求已由 sliding window 連續工作≤6天 涵蓋
             model.add(sum(work[e, SHIFT_NIGHT, d] for d in tail_days) <= tail_night_max)
 
     # 偏好約束

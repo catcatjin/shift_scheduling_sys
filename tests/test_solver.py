@@ -110,6 +110,17 @@ def test_max_consecutive_off():
                 consecutive = 0
 
 
+def test_solve_31_days():
+    """31 天（4 週 + 3 天尾巴）排班應回傳 optimal 或 feasible（尾巴不強制休假）"""
+    period = "2026-03-01_2026-03-31"  # 3/1=週日，4完整週+3天尾巴
+    result = solve(period=period, preferences=[])
+    assert result["status"] in ("optimal", "feasible"), \
+        f"31天排班不應無解（status={result['status']}）"
+    assert len(result["schedule"]) == 12
+    for entry in result["schedule"]:
+        assert len(entry["days"]) == 31
+
+
 def test_hard_constraint_respected():
     """硬約束應被遵守：nurse_01 整週請假 → 全排休"""
     period = _period("2026-03-02", 7)
