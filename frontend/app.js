@@ -1,8 +1,6 @@
 // 班別顯示設定
 const SHIFT_LABELS = { O: '休', M: '早', A: '午', N: '夜' };
-const SHIFT_COLORS = { O: '#e5e7eb', M: '#bbf7d0', A: '#fef08a', N: '#e9d5ff' };
 const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
-const DAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日']; // 日曆預覽用
 
 let parsedResult = null;
 
@@ -320,7 +318,8 @@ function renderSchedule(data) {
     (entry.days || []).forEach(shift => {
       const td = row.insertCell();
       td.textContent = SHIFT_LABELS[shift] || shift;  // textContent 自動 escape
-      td.style.cssText = `text-align:center;padding:4px 6px;border:1px solid #ccc;background:${SHIFT_COLORS[shift] || '#fff'}`;
+      td.className = `day-cell shift-${shift}`;
+      td.style.cssText = 'text-align:center;padding:4px 6px;border:1px solid #ccc';
     });
   });
 
