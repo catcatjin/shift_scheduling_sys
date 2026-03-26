@@ -5,7 +5,7 @@ import json
 import os
 
 from backend.config import EMPLOYEES
-from backend.models import ParseRequest, ParseResponse, ConfirmRequest, ScheduleResponse
+from backend.models import ParseRequest, ParseResponse, ConfirmRequest
 from backend.parser import parse_preference
 from backend.solver import solve
 from backend.database import init_db, save_preference, get_preferences, save_schedule, get_schedule
