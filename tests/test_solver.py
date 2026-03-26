@@ -1,37 +1,74 @@
+from datetime import date, timedelta
 from backend.solver import solve
 
 
+def _period(start_date: str, days: int) -> str:
+    """建立 period 字串的輔助函式"""
+    start = date.fromisoformat(start_date)
+    end = start + timedelta(days=days - 1)
+    return f"{start}_{end}"
+
+
 def test_solve_returns_valid_schedule():
-    """基本求解：5 人 1 週，無特殊偏好，應回傳 optimal 或 feasible"""
-    result = solve(week="2026-W14", preferences=[])
+    """基本求解：12 人 7 天，無特殊偏好，應回傳 optimal 或 feasible"""
+    period = _period("2026-03-02", 7)  # 週一起算，剛好 1 週
+    result = solve(period=period, preferences=[])
     assert result["status"] in ("optimal", "feasible")
-    assert len(result["schedule"]) == 5
+    assert len(result["schedule"]) == 12
     for entry in result["schedule"]:
         assert len(entry["days"]) == 7
         assert all(d in ("O", "M", "A", "N") for d in entry["days"])
 
 
+def test_solve_28_days():
+    """28 天（4 週）排班應回傳 optimal 或 feasible，且每人 28 天班表"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
+    assert result["status"] in ("optimal", "feasible")
+    assert len(result["schedule"]) == 12
+    for entry in result["schedule"]:
+        assert len(entry["days"]) == 28
+
+
 def test_no_consecutive_night_then_morning():
-    """夜班後不能排早班"""
-    result = solve(week="2026-W14", preferences=[])
+    """夜班後不能排早班（28 天）"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
     for entry in result["schedule"]:
         days = entry["days"]
-        for i in range(6):
+        for i in range(27):
             assert not (days[i] == "N" and days[i+1] == "M"), \
                 f"{entry['employee_id']}: 夜班後接早班違規 day {i}"
 
 
 def test_at_least_one_day_off_per_week():
-    """每週至少 1 天休假"""
-    result = solve(week="2026-W14", preferences=[])
+    """每 7 天 block 至少 1 天休（28 天 = 4 個 block）"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
     for entry in result["schedule"]:
-        assert entry["days"].count("O") >= 1, \
-            f"{entry['employee_id']}: 缺少休假日"
+        days = entry["days"]
+        for w in range(4):
+            block = days[w*7:(w+1)*7]
+            assert block.count("O") >= 1, \
+                f"{entry['employee_id']}: 第 {w+1} 週缺少休假日"
+
+
+def test_max_4_nights_per_week():
+    """每 7 天 block 夜班不超過 4 天（28 天 = 4 個 block）"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
+    for entry in result["schedule"]:
+        days = entry["days"]
+        for w in range(4):
+            block = days[w*7:(w+1)*7]
+            assert block.count("N") <= 4, \
+                f"{entry['employee_id']}: 第 {w+1} 週夜班超過 4 天"
 
 
 def test_max_6_consecutive_working_days():
-    """連續工作不超過 6 天"""
-    result = solve(week="2026-W14", preferences=[])
+    """連續工作不超過 6 天（28 天）"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
     for entry in result["schedule"]:
         days = entry["days"]
         consecutive = 0
@@ -44,8 +81,9 @@ def test_max_6_consecutive_working_days():
 
 
 def test_max_consecutive_nights():
-    """連續夜班不超過 4 天"""
-    result = solve(week="2026-W14", preferences=[])
+    """連續夜班不超過 4 天（28 天）"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
     for entry in result["schedule"]:
         days = entry["days"]
         consecutive = 0
@@ -58,8 +96,9 @@ def test_max_consecutive_nights():
 
 
 def test_max_consecutive_off():
-    """連續休假不超過 2 天"""
-    result = solve(week="2026-W14", preferences=[])
+    """連續休假不超過 2 天（28 天）"""
+    period = _period("2026-03-02", 28)
+    result = solve(period=period, preferences=[])
     for entry in result["schedule"]:
         days = entry["days"]
         consecutive = 0
@@ -71,9 +110,15 @@ def test_max_consecutive_off():
                 consecutive = 0
 
 
-def test_max_nights_per_week():
-    """每週夜班不超過 4 天"""
-    result = solve(week="2026-W14", preferences=[])
-    for entry in result["schedule"]:
-        night_count = entry["days"].count("N")
-        assert night_count <= 4, f"{entry['employee_id']}: 夜班超過 4 天"
+def test_hard_constraint_respected():
+    """硬約束應被遵守：nurse_01 整週請假 → 全排休"""
+    period = _period("2026-03-02", 7)
+    prefs = [{
+        "employee_id": "nurse_01",
+        "hard": [{"day": None, "shift": None, "type": "unavailable", "note": "請假"}],
+        "soft": [],
+    }]
+    result = solve(period=period, preferences=prefs)
+    if result["status"] in ("optimal", "feasible"):
+        nurse01 = next(e for e in result["schedule"] if e["employee_id"] == "nurse_01")
+        assert all(d == "O" for d in nurse01["days"]), "nurse_01 應全部排休"
