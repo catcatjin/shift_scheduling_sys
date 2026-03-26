@@ -1,3 +1,4 @@
+import re
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -49,9 +50,16 @@ def confirm(req: ConfirmRequest):
     )
     return {"status": "ok"}
 
+_PERIOD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$")
+
+def _validate_period(period: str):
+    if not _PERIOD_RE.match(period):
+        raise HTTPException(status_code=422, detail="period 格式錯誤，應為 YYYY-MM-DD_YYYY-MM-DD")
+
 @app.post("/solve")
 def solve_schedule(period: str):
     """護理長觸發排班求解（同步，最多 60 秒）"""
+    _validate_period(period)
     prefs_rows = get_preferences(period)
     preferences = []
     for row in prefs_rows:
@@ -69,6 +77,7 @@ def solve_schedule(period: str):
 @app.get("/schedule")
 def get_latest_schedule(period: str):
     """取得指定排班週期的班表結果"""
+    _validate_period(period)
     result = get_schedule(period)
     if result is None:
         raise HTTPException(status_code=404, detail="尚未排班")
@@ -82,6 +91,7 @@ def list_employees():
 @app.post("/seed-demo")
 def seed_demo(period: str):
     """載入示範偏好資料至 DB（覆蓋同 period 舊資料）"""
+    _validate_period(period)
     for pref in DEMO_PREFERENCES:
         save_preference(
             employee_id=pref["employee_id"],

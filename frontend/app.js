@@ -14,6 +14,8 @@ function escapeHtml(str) {
 function getPeriod() {
   const s = document.getElementById('start-date').value;
   const e = document.getElementById('end-date').value;
+  if (!s || !e) { alert('請選擇開始與結束日期'); return null; }
+  if (s > e) { alert('開始日期不可晚於結束日期'); return null; }
   return `${s}_${e}`;
 }
 
@@ -212,6 +214,7 @@ async function loadSchedule() {
 
 async function seedDemo() {
   const period = getPeriod();
+  if (!period) return;
   try {
     const res = await fetch(`/seed-demo?period=${period}`, { method: 'POST' });
     if (!res.ok) {
@@ -227,6 +230,7 @@ async function seedDemo() {
 
 async function triggerSolve() {
   const period = getPeriod();
+  if (!period) return;
   const statusBadge = document.getElementById('status-badge');
   statusBadge.textContent = '排班中…';
 
