@@ -19,6 +19,16 @@ function getPeriod() {
   return `${s}_${e}`;
 }
 
+// ---- 工具：取得當前日期範圍的天數與起始日 ----
+function getNumDaysAndStart() {
+  const s = document.getElementById('start-date')?.value;
+  const e = document.getElementById('end-date')?.value;
+  if (!s || !e) return { numDays: 7, startDate: null };
+  const start = new Date(s + 'T00:00:00');
+  const end = new Date(e + 'T00:00:00');
+  return { numDays: Math.round((end - start) / 86400000) + 1, startDate: s };
+}
+
 // ---- 初始化 ----
 async function init() {
   // 偏好輸入頁：載入員工列表
@@ -38,7 +48,10 @@ async function init() {
     } catch (err) {
       console.error('無法載入員工列表：', err);
     }
-    renderCalendar([]);
+
+    // 初始渲染：依目前表單填寫的日期範圍決定天數
+    const { numDays, startDate } = getNumDaysAndStart();
+    renderCalendar([], numDays, startDate);
 
     // 切換員工時完整清空 UI，避免看到上一人的資料
     sel.addEventListener('change', () => {
@@ -48,7 +61,18 @@ async function init() {
       document.getElementById('confirm-btn').style.display = 'none';
       document.getElementById('constraints-list').innerHTML = '<p style="color:#999;font-size:0.85rem">解析後顯示於此</p>';
       document.getElementById('uncertain-list').innerHTML = '';
-      renderCalendar([]);
+      const { numDays, startDate } = getNumDaysAndStart();
+      renderCalendar([], numDays, startDate);
+    });
+
+    // 修改日期時重新渲染日曆格數
+    document.getElementById('start-date')?.addEventListener('change', () => {
+      const { numDays, startDate } = getNumDaysAndStart();
+      renderCalendar([], numDays, startDate);
+    });
+    document.getElementById('end-date')?.addEventListener('change', () => {
+      const { numDays, startDate } = getNumDaysAndStart();
+      renderCalendar([], numDays, startDate);
     });
   }
 
@@ -58,17 +82,33 @@ async function init() {
   }
 }
 
-// ---- 日曆渲染（偏好輸入頁，固定 7 格）----
-function renderCalendar(hardDays) {
+// ---- 日曆渲染（偏好輸入頁，依排班天數 N 格）----
+// numDays: 排班天數；startDate: ISO 日期字串（如 "2026-03-01"）
+function renderCalendar(hardDays, numDays, startDate) {
   const cal = document.getElementById('calendar');
   if (!cal) return;
-  const cells = cal.querySelectorAll('.day-cell');
-  cells.forEach(c => c.remove());
-  for (let d = 0; d < 7; d++) {
+  cal.querySelectorAll('.day-cell').forEach(c => c.remove());
+
+  const total = numDays || 7;
+  const start = startDate ? new Date(startDate + 'T00:00:00') : null;
+
+  for (let d = 0; d < total; d++) {
     const cell = document.createElement('div');
     cell.className = 'day-cell shift-O';
     cell.id = `cell-${d}`;
-    cell.textContent = '休';
+
+    if (start) {
+      // 計算該格對應的實際日期
+      const dateObj = new Date(start.getTime() + d * 86400000);
+      const month = dateObj.getMonth() + 1;
+      const day = dateObj.getDate();
+      // getDay() 回傳 0=日，1=一…6=六；轉換為陣列索引（0=一…6=日）
+      const weekday = WEEKDAY_LABELS[dateObj.getDay() === 0 ? 6 : dateObj.getDay() - 1];
+      cell.innerHTML = `<div class="cell-date">${month}/${day}</div><div class="cell-weekday">${weekday}</div><div class="cell-shift">休</div>`;
+    } else {
+      cell.textContent = '休';
+    }
+
     if (hardDays.includes(d)) {
       cell.style.opacity = '0.5';
       cell.title = '硬約束：不可上班';
@@ -78,24 +118,39 @@ function renderCalendar(hardDays) {
 }
 
 function applyConstraintsToCalendar(result) {
+  // 從 result.period 計算排班天數與起始日期
+  let numDays = 7;
+  let startDate = null;
+  if (result.period) {
+    const [startStr, endStr] = result.period.split('_');
+    startDate = startStr;
+    const start = new Date(startStr + 'T00:00:00');
+    const end = new Date(endStr + 'T00:00:00');
+    numDays = Math.round((end - start) / 86400000) + 1;
+  }
+
   const hardDays = result.hard
     .filter(h => h.day !== null)
     .map(h => h.day);
-  renderCalendar(hardDays);
+  renderCalendar(hardDays, numDays, startDate);
 
   result.soft.forEach(s => {
     if (s.shift && s.day !== null) {
       const cell = document.getElementById(`cell-${s.day}`);
       if (cell) {
+        // 支援含子元素（cell-shift）與純文字兩種格式
+        const shiftDiv = cell.querySelector('.cell-shift') || cell;
         cell.className = `day-cell shift-${s.shift}`;
-        cell.textContent = SHIFT_LABELS[s.shift];
+        shiftDiv.textContent = SHIFT_LABELS[s.shift];
       }
     } else if (s.shift && s.day === null) {
-      for (let d = 0; d < 7; d++) {
+      // 套用到整個排班期間的每一天
+      for (let d = 0; d < numDays; d++) {
         const cell = document.getElementById(`cell-${d}`);
         if (cell && !hardDays.includes(d)) {
           cell.className = `day-cell shift-${s.shift}`;
-          cell.textContent = SHIFT_LABELS[s.shift];
+          const shiftDiv = cell.querySelector('.cell-shift') || cell;
+          shiftDiv.textContent = SHIFT_LABELS[s.shift];
         }
       }
     }
