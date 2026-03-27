@@ -76,8 +76,9 @@ async function init() {
     });
   }
 
-  // 班表頁：自動載入班表
+  // 班表頁：自動載入偏好格子與班表
   if (document.getElementById('schedule-table')) {
+    loadPreferences();
     loadSchedule();
   }
 }
@@ -385,6 +386,208 @@ function renderSchedule(data) {
   wrapper.appendChild(tbl);
   tableEl.innerHTML = '';
   tableEl.appendChild(wrapper);
+}
+
+// ---- 偏好格子 ----
+
+// 從後端取得本期所有護理師偏好並渲染格子
+async function loadPreferences() {
+  const period = getPeriod();
+  if (!period) return;
+  try {
+    const res = await fetch(`/preferences?period=${period}`);
+    if (!res.ok) return;
+    const allPrefs = await res.json();
+    renderPreferenceGrid(allPrefs, period);
+  } catch (err) {
+    console.error('loadPreferences error:', err);
+  }
+}
+
+// 將所有護理師偏好渲染成日期 × 護理師格子表格
+function renderPreferenceGrid(allPrefs, period) {
+  const gridEl = document.getElementById('preference-grid');
+  if (!gridEl) return;
+
+  const [startStr, endStr] = period.split('_');
+  const start = new Date(startStr + 'T00:00:00');
+  const end = new Date(endStr + 'T00:00:00');
+  const numDays = Math.round((end - start) / 86400000) + 1;
+
+  // 建立日期標題（M/D 格式）
+  const dateHeaders = [];
+  for (let i = 0; i < numDays; i++) {
+    const d = new Date(start.getTime() + i * 86400000);
+    dateHeaders.push(`${d.getMonth()+1}/${d.getDate()}`);
+  }
+
+  // 外層橫向捲動容器
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText = 'overflow-x:auto;max-width:100%';
+
+  const tbl = document.createElement('table');
+  tbl.style.cssText = 'border-collapse:collapse;white-space:nowrap';
+
+  // 表頭列
+  const thead = tbl.createTHead();
+  const headerRow = thead.insertRow();
+  const thName = document.createElement('th');
+  thName.textContent = '護理師';
+  thName.style.cssText = 'padding:4px 8px;background:#f0f0f0;border:1px solid #ccc;position:sticky;left:0;z-index:2';
+  headerRow.appendChild(thName);
+  dateHeaders.forEach(label => {
+    const th = document.createElement('th');
+    th.textContent = label;
+    th.style.cssText = 'padding:2px 4px;background:#f0f0f0;border:1px solid #ccc;font-size:0.75rem;min-width:36px;text-align:center';
+    headerRow.appendChild(th);
+  });
+
+  // 資料列：每位護理師一列
+  const tbody = tbl.createTBody();
+  // 強度數字對應圓圈符號
+  const CIRCLES = ['①','②','③','④','⑤'];
+
+  allPrefs.forEach(pref => {
+    const row = tbody.insertRow();
+
+    // 護理師名稱欄（固定在左側）
+    const tdName = row.insertCell();
+    tdName.textContent = pref.employee_id;
+    tdName.style.cssText = 'padding:2px 8px;border:1px solid #ccc;font-size:0.8rem;font-weight:bold;background:#fff;position:sticky;left:0;z-index:1';
+
+    // 每天一格
+    for (let d = 0; d < numDays; d++) {
+      const td = row.insertCell();
+      td.style.cssText = 'text-align:center;padding:2px 4px;border:1px solid #ccc;font-size:0.8rem;cursor:pointer';
+
+      // 硬約束優先顯示 ✕
+      const hard = pref.hard.find(h => h.day === d || h.day === null);
+      if (hard) {
+        td.textContent = '✕';
+        td.style.color = '#991b1b';
+        td.style.background = '#fef2f2';
+      } else {
+        // 軟偏好：取同一天中強度最高者
+        const softs = pref.soft.filter(s => s.day === d || s.day === null);
+        if (softs.length > 0) {
+          const best = softs.reduce((a, b) => (b.weight > a.weight ? b : a));
+          const circle = CIRCLES[Math.min(best.weight - 1, 4)];
+          td.textContent = `${SHIFT_LABELS[best.shift] || best.shift}${circle}`;
+          td.style.color = '#1d4ed8';
+          td.style.background = '#eff6ff';
+        } else {
+          td.textContent = '-';
+          td.style.color = '#999';
+        }
+      }
+
+      // 點擊開啟單格編輯器
+      td.addEventListener('click', () => openCellEditor(pref.employee_id, d, pref, period));
+    }
+
+    tbody.appendChild(row);
+  });
+
+  wrapper.appendChild(tbl);
+  gridEl.innerHTML = '';
+  gridEl.appendChild(wrapper);
+}
+
+// 開啟浮動彈窗讓護理長編輯單格偏好
+function openCellEditor(employeeId, dayIndex, pref, period) {
+  // 移除已存在的彈窗
+  document.getElementById('cell-editor-popup')?.remove();
+
+  const popup = document.createElement('div');
+  popup.id = 'cell-editor-popup';
+  popup.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #ccc;border-radius:8px;padding:16px;z-index:100;box-shadow:0 4px 12px rgba(0,0,0,0.2);min-width:220px';
+
+  // 計算日期標籤（M/D）
+  const start = new Date(period.split('_')[0] + 'T00:00:00');
+  const dateObj = new Date(start.getTime() + dayIndex * 86400000);
+  const dateLabel = `${dateObj.getMonth()+1}/${dateObj.getDate()}`;
+
+  popup.innerHTML = `
+    <div style="font-weight:bold;margin-bottom:8px">${dateLabel} ${escapeHtml(employeeId)}</div>
+    <label style="display:block;margin:4px 0"><input type="radio" name="pref-type" value="none" checked> 無偏好</label>
+    <label style="display:block;margin:4px 0"><input type="radio" name="pref-type" value="M"> 偏好早班 強度 <select class="weight-sel"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+    <label style="display:block;margin:4px 0"><input type="radio" name="pref-type" value="A"> 偏好午班 強度 <select class="weight-sel"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+    <label style="display:block;margin:4px 0"><input type="radio" name="pref-type" value="N"> 偏好夜班 強度 <select class="weight-sel"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+    <label style="display:block;margin:4px 0"><input type="radio" name="pref-type" value="hard"> 整天不可上班</label>
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <button id="cell-save-btn" style="flex:1;padding:6px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer">儲存</button>
+      <button id="cell-cancel-btn" style="flex:1;padding:6px;background:#e5e7eb;border:none;border-radius:4px;cursor:pointer">取消</button>
+    </div>
+  `;
+  document.body.appendChild(popup);
+
+  document.getElementById('cell-cancel-btn').addEventListener('click', () => popup.remove());
+
+  document.getElementById('cell-save-btn').addEventListener('click', async () => {
+    const selected = popup.querySelector('input[name="pref-type"]:checked');
+    if (!selected) return;
+    const type = selected.value;
+    const weightEl = selected.parentElement.querySelector('.weight-sel');
+    const weight = weightEl ? parseInt(weightEl.value) : 3;
+
+    await saveCellPref(employeeId, dayIndex, type, weight, period);
+    popup.remove();
+    await loadPreferences(); // 儲存後重新整理格子
+  });
+}
+
+// 儲存單格偏好：取得現有資料 → 修改同天條目 → POST 回後端
+async function saveCellPref(employeeId, dayIndex, type, weight, period) {
+  // 步驟一：取得本期所有偏好
+  const res = await fetch(`/preferences?period=${period}`);
+  if (!res.ok) { alert('無法取得偏好資料'); return; }
+  const allPrefs = await res.json();
+  const current = allPrefs.find(p => p.employee_id === employeeId) || { hard: [], soft: [] };
+
+  // 步驟二：移除同天條目
+  let hard = current.hard.filter(h => h.day !== dayIndex);
+  let soft = current.soft.filter(s => s.day !== dayIndex);
+
+  // 步驟三：加入新條目（無偏好則不加）
+  if (type === 'hard') {
+    hard.push({ day: dayIndex, shift: null, type: 'unavailable', note: `${dayIndex}日不可上班` });
+  } else if (type !== 'none') {
+    soft.push({ day: dayIndex, shift: type, weight, note: `${dayIndex}日偏好${SHIFT_LABELS[type]}班` });
+  }
+
+  // 步驟四：POST /confirm 寫回後端
+  await fetch('/confirm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      employee_id: employeeId,
+      period,
+      hard,
+      soft,
+      original_text: current.original_text || '',
+    }),
+  });
+}
+
+// ---- 清除所有資料 ----
+
+// 清除本期所有偏好與班表資料
+async function clearAll() {
+  const period = getPeriod();
+  if (!period) return;
+  if (!confirm('確定要清除所有資料（偏好與班表）嗎？')) return;
+  try {
+    const res = await fetch(`/clear?period=${period}`, { method: 'POST' });
+    if (!res.ok) { alert('清除失敗'); return; }
+    const data = await res.json();
+    alert(`已清除：偏好 ${data.cleared_preferences} 筆，班表 ${data.cleared_schedules} 筆`);
+    await loadPreferences(); // 格子重新整理（此時應為空）
+    document.getElementById('schedule-table').innerHTML = '<p>尚未排班，請先載入示範資料並按「開始排班」</p>';
+    document.getElementById('status-badge').textContent = '';
+  } catch (err) {
+    alert('清除失敗，請確認伺服器狀態');
+    console.error('clearAll error:', err);
+  }
 }
 
 init();
