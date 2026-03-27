@@ -258,14 +258,16 @@ async function loadSchedule() {
     const res = await fetch(`/schedule?period=${period}`);
     if (!res.ok) {
       tableEl.innerHTML = '<p>尚未排班，請先載入示範資料並按「開始排班」</p>';
-      return;
+    } else {
+      const data = await res.json();
+      renderSchedule(data);
     }
-    const data = await res.json();
-    renderSchedule(data);
   } catch (err) {
     tableEl.innerHTML = '<p>無法載入班表，請確認伺服器狀態</p>';
     console.error('loadSchedule error:', err);
   }
+  // 同步刷新偏好格子
+  loadPreferences();
 }
 
 async function seedDemo() {
@@ -278,6 +280,7 @@ async function seedDemo() {
       return;
     }
     alert('示範資料已載入，可按「開始排班」');
+    loadPreferences(); // 刷新偏好格子
   } catch (err) {
     alert('載入失敗，請確認伺服器狀態');
     console.error('seedDemo error:', err);
@@ -313,6 +316,7 @@ async function triggerSolve() {
     } else {
       document.getElementById('schedule-table').innerHTML = '<p>排班結果為空</p>';
     }
+    loadPreferences(); // 排班完成後刷新偏好格子
   } catch (err) {
     statusBadge.textContent = '排班失敗';
     console.error('triggerSolve error:', err);
