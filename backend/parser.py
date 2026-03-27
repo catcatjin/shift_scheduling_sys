@@ -20,7 +20,9 @@ weight 範圍：1（輕微偏好）到 5（強烈偏好）
 
 規則：
 - 「不能上班」、「請假」、「有事」→ hard
-- 「盡量」、「希望」、「偏好」→ soft
+- 「盡量」、「希望」、「偏好」→ soft（weight 預設 2）
+- 「其他」、「其餘時間」、「剩下的」→ 搭配班別代碼，使用 day=null 的 soft（weight 預設 2）
+- 直接說「排某班」（例：「其他晚班」、「其他早班」）→ soft，day=null
 - 語意不明確 → uncertain（不要猜測）
 - 護理師若說「週三」、「週五」等星期敘述，無法確定是排班期間第幾天 → 列為 uncertain，請改說具體日期（如「3月5日」）
 - 計算 day 值時，請參考 period_context 中的 day 索引對照表，找出對應日期的 day 編號
@@ -28,6 +30,10 @@ weight 範圍：1（輕微偏好）到 5（強烈偏好）
 範例 1
 輸入：「3月5日不能上班，其他時間盡量排早班」（假設 3月5日 = day 4）
 輸出：{"hard": [{"day": 4, "shift": null, "type": "unavailable", "note": "3月5日不能上班"}], "soft": [{"day": null, "shift": "M", "weight": 2, "note": "盡量排早班"}], "uncertain": []}
+
+範例 1b
+輸入：「day 1到5休假，其他晚班」
+輸出：{"hard": [{"day": 1, "shift": null, "type": "unavailable", "note": "day1休假"}, {"day": 2, "shift": null, "type": "unavailable", "note": "day2休假"}, {"day": 3, "shift": null, "type": "unavailable", "note": "day3休假"}, {"day": 4, "shift": null, "type": "unavailable", "note": "day4休假"}, {"day": 5, "shift": null, "type": "unavailable", "note": "day5休假"}], "soft": [{"day": null, "shift": "N", "weight": 2, "note": "其他時間排晚班"}], "uncertain": []}
 
 範例 2
 輸入：「週六週日不要排夜班」
