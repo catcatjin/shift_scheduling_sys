@@ -254,6 +254,11 @@ async function loadSchedule() {
   const tableEl = document.getElementById('schedule-table');
   if (!tableEl) return;
 
+  // 先清空舊資料，避免切換 period 時顯示殘留內容
+  tableEl.innerHTML = '<p style="color:#999">載入中…</p>';
+  const gridEl = document.getElementById('preference-grid');
+  if (gridEl) gridEl.innerHTML = '<p style="color:#999">載入中…</p>';
+
   try {
     const res = await fetch(`/schedule?period=${period}`);
     if (!res.ok) {
