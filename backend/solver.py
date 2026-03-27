@@ -20,7 +20,7 @@ def solve(period: str, preferences: list[dict]) -> dict:
     start = date.fromisoformat(start_str)
     end = date.fromisoformat(end_str)
     num_days = (end - start).days + 1
-    start_weekday = start.weekday()  # 0=週一 ... 6=週日
+    # start_weekday 已移除（v3 改用 calendar day index）
 
     model = cp_model.CpModel()
     employees = EMPLOYEES
@@ -101,13 +101,14 @@ def solve(period: str, preferences: list[dict]) -> dict:
             model.add(sum(work[e, SHIFT_NIGHT, d] for d in tail_days) <= tail_night_max)
 
     # 偏好約束
-    # day 欄位為 weekday（0=週一 ... 6=週日），需映射至 calendar day indices
-    def weekday_to_calendar_days(weekday_idx: int) -> list[int]:
-        """找出 period 內所有符合指定 weekday 的 calendar day indices"""
-        return [
-            d for d in range(num_days)
-            if (start_weekday + d) % 7 == weekday_idx
-        ]
+    # day 欄位為 calendar day index（0=period 第 1 天），None 表示套用全部天數
+    def apply_days(day) -> list[int]:
+        """回傳要套用的天數列表：指定 calendar day index 或全部天數"""
+        if day is None:
+            return list(range(num_days))
+        if isinstance(day, int) and 0 <= day < num_days:
+            return [day]
+        return []  # 超出範圍，忽略
 
     obj_terms = []
 
@@ -125,10 +126,7 @@ def solve(period: str, preferences: list[dict]) -> dict:
             if shift_char is None or shift_char not in SHIFT_NAMES:
                 continue
             s = SHIFT_NAMES.index(shift_char)
-            days_to_apply = (
-                weekday_to_calendar_days(day) if day is not None
-                else list(range(num_days))
-            )
+            days_to_apply = apply_days(day)
             for d in days_to_apply:
                 obj_terms.append(work[e, s, d] * (-weight))
 
@@ -138,10 +136,7 @@ def solve(period: str, preferences: list[dict]) -> dict:
                 continue
             day = hard.get("day")
             shift_char = hard.get("shift")
-            days_to_apply = (
-                weekday_to_calendar_days(day) if day is not None
-                else list(range(num_days))
-            )
+            days_to_apply = apply_days(day)
             for d in days_to_apply:
                 if shift_char and shift_char in SHIFT_NAMES:
                     s = SHIFT_NAMES.index(shift_char)

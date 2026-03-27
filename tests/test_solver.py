@@ -133,3 +133,43 @@ def test_hard_constraint_respected():
     if result["status"] in ("optimal", "feasible"):
         nurse01 = next(e for e in result["schedule"] if e["employee_id"] == "nurse_01")
         assert all(d == "O" for d in nurse01["days"]), "nurse_01 應全部排休"
+
+
+def test_calendar_day_hard_constraint():
+    """calendar day index 硬約束：nurse_01 第 0 天整天不可 → 排休"""
+    period = _period("2026-03-02", 7)  # day 0 = 3/2（週一）
+    prefs = [{
+        "employee_id": "nurse_01",
+        "hard": [{"day": 0, "shift": None, "type": "unavailable", "note": "3/2 不能上班"}],
+        "soft": [],
+    }]
+    result = solve(period=period, preferences=prefs)
+    if result["status"] in ("optimal", "feasible"):
+        nurse01 = next(e for e in result["schedule"] if e["employee_id"] == "nurse_01")
+        assert nurse01["days"][0] == "O", "nurse_01 第 0 天應為休假"
+
+
+def test_calendar_day_out_of_range_ignored():
+    """超出 period 範圍的 day 值應自動忽略，不報錯"""
+    period = _period("2026-03-02", 7)
+    prefs = [{
+        "employee_id": "nurse_01",
+        "hard": [{"day": 999, "shift": None, "type": "unavailable", "note": "超出範圍"}],
+        "soft": [],
+    }]
+    result = solve(period=period, preferences=prefs)
+    assert result["status"] in ("optimal", "feasible"), "超出範圍的 day 不應導致錯誤"
+
+
+def test_day_null_applies_to_all_days():
+    """day: null 應套用至全部天數"""
+    period = _period("2026-03-02", 7)
+    prefs = [{
+        "employee_id": "nurse_01",
+        "hard": [{"day": None, "shift": "N", "type": "unavailable", "note": "整週不排夜班"}],
+        "soft": [],
+    }]
+    result = solve(period=period, preferences=prefs)
+    if result["status"] in ("optimal", "feasible"):
+        nurse01 = next(e for e in result["schedule"] if e["employee_id"] == "nurse_01")
+        assert all(d != "N" for d in nurse01["days"]), "nurse_01 整週不應有夜班"
