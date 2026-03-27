@@ -89,7 +89,9 @@ def test_clear_deletes_preferences_and_schedules(fresh_client):
     assert r.status_code == 200
     data = r.json()
     assert data["status"] == "ok"
-    assert data["cleared_preferences"] >= 0
+    assert data["cleared_preferences"] == 12   # seed-demo 載入 12 筆偏好
+    assert "cleared_schedules" in data          # 必須有此欄位
+    assert data["cleared_schedules"] == 0       # 未排班，schedules 應為 0
     # 清除後 preferences 應為空（每人 hard/soft 都空）
     prefs = fresh_client.get(f"/preferences?period={period}").json()
     assert all(len(e["hard"]) == 0 and len(e["soft"]) == 0 for e in prefs)
