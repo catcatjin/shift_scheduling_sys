@@ -9,7 +9,7 @@ from backend.config import EMPLOYEES
 from backend.models import ParseRequest, ParseResponse, ConfirmRequest
 from backend.parser import parse_preference
 from backend.solver import solve
-from backend.database import init_db, save_preference, get_preferences, save_schedule, get_schedule
+from backend.database import init_db, save_preference, get_preferences, get_all_preferences, clear_period, save_schedule, get_schedule
 from backend.demo_data import DEMO_PREFERENCES
 
 app = FastAPI(title="護理排班 MVP")
@@ -101,3 +101,16 @@ def seed_demo(period: str):
             original_text=pref["original_text"],
         )
     return {"status": "ok", "seeded": len(DEMO_PREFERENCES)}
+
+@app.get("/preferences")
+def get_preferences_endpoint(period: str):
+    """取得指定期間所有員工偏好（含無偏好者，回傳空陣列）"""
+    _validate_period(period)
+    return get_all_preferences(period)
+
+@app.post("/clear")
+def clear_endpoint(period: str):
+    """清除指定期間的所有偏好與班表"""
+    _validate_period(period)
+    result = clear_period(period)
+    return {"status": "ok", **result}

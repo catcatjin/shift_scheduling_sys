@@ -1,6 +1,6 @@
 import sqlite3
 import json
-from backend.config import DB_PATH
+from backend.config import DB_PATH, EMPLOYEES
 
 
 def get_conn():
@@ -61,6 +61,56 @@ def save_schedule(period: str, status: str, result: dict):
             INSERT OR REPLACE INTO schedules (period, status, result, solved_at)
             VALUES (?, ?, ?, datetime('now'))
         """, (period, status, json.dumps(result)))
+
+
+def get_all_preferences(period: str) -> list[dict]:
+    """取得指定期間所有員工的偏好，無偏好者回傳空陣列"""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM preferences WHERE period = ?", (period,)
+        ).fetchall()
+    # 建立員工 ID 到偏好的映射
+    pref_map = {}
+    for row in rows:
+        r = dict(row)
+        pref_map[r["employee_id"]] = {
+            "employee_id": r["employee_id"],
+            "period": r["period"],
+            "hard": json.loads(r["hard"]),
+            "soft": json.loads(r["soft"]),
+            "original_text": r["original_text"],
+        }
+    # 依照 EMPLOYEES 順序回傳，無偏好者補空陣列
+    result = []
+    for emp_id in EMPLOYEES:
+        if emp_id in pref_map:
+            result.append(pref_map[emp_id])
+        else:
+            result.append({
+                "employee_id": emp_id,
+                "period": period,
+                "hard": [],
+                "soft": [],
+                "original_text": "",
+            })
+    return result
+
+
+def clear_period(period: str) -> dict:
+    """清除指定期間的所有偏好與班表資料"""
+    with get_conn() as conn:
+        cur_pref = conn.execute(
+            "DELETE FROM preferences WHERE period = ?", (period,)
+        )
+        cleared_preferences = cur_pref.rowcount
+        cur_sched = conn.execute(
+            "DELETE FROM schedules WHERE period = ?", (period,)
+        )
+        cleared_schedules = cur_sched.rowcount
+    return {
+        "cleared_preferences": cleared_preferences,
+        "cleared_schedules": cleared_schedules,
+    }
 
 
 def get_schedule(period: str) -> dict | None:

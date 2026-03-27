@@ -9,6 +9,12 @@ client = TestClient(app)
 
 PERIOD = "2026-03-01_2026-03-31"
 
+@pytest.fixture
+def fresh_client():
+    """每個測試前重置 DB，回傳乾淨的 TestClient"""
+    init_db()
+    return TestClient(app)
+
 def setup_function():
     init_db()
 
@@ -61,3 +67,29 @@ def test_employees_returns_12():
     assert len(employees) == 12
     assert "nurse_01" in employees
     assert "nurse_12" in employees
+
+def test_get_preferences_returns_all_employees(fresh_client):
+    """GET /preferences 應回傳所有 12 位員工（含無偏好者）"""
+    r = fresh_client.get("/preferences?period=2026-03-01_2026-03-31")
+    assert r.status_code == 200
+    data = r.json()
+    assert len(data) == 12
+    for entry in data:
+        assert "employee_id" in entry
+        assert "hard" in entry
+        assert "soft" in entry
+
+def test_clear_deletes_preferences_and_schedules(fresh_client):
+    """POST /clear 應清除偏好與班表"""
+    # 先植入資料
+    period = "2026-03-01_2026-03-31"
+    fresh_client.post(f"/seed-demo?period={period}")
+    # 清除
+    r = fresh_client.post(f"/clear?period={period}")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["status"] == "ok"
+    assert data["cleared_preferences"] >= 0
+    # 清除後 preferences 應為空（每人 hard/soft 都空）
+    prefs = fresh_client.get(f"/preferences?period={period}").json()
+    assert all(len(e["hard"]) == 0 and len(e["soft"]) == 0 for e in prefs)
