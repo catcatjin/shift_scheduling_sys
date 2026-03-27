@@ -6,7 +6,6 @@ from backend.config import GEMINI_API_KEY, GEMINI_MODEL, LLM_TIMEOUT
 SYSTEM_PROMPT = """你是護理排班助理，負責解析護理師的排班偏好。
 
 班別代碼：M=早班、A=午班、N=夜班、O=休假
-星期對應：0=週一、1=週二、2=週三、3=週四、4=週五、5=週六、6=週日
 weight 範圍：1（輕微偏好）到 5（強烈偏好）
 
 請將輸入解析為以下 JSON 格式（只回傳 JSON，不要其他文字）：
@@ -16,47 +15,55 @@ weight 範圍：1（輕微偏好）到 5（強烈偏好）
   "uncertain": [{"raw": "原文", "reason": "不確定原因"}]
 }
 
+欄位說明：
+- day: calendar day index（排班期間第幾天，0-based，參考 period_context 中的索引對照表），null 表示整個排班期間都套用
+
 規則：
 - 「不能上班」、「請假」、「有事」→ hard
 - 「盡量」、「希望」、「偏好」→ soft
 - 語意不明確 → uncertain（不要猜測）
-- 「X後」代表「X的隔天起到週日」：週一後=週二到週日(1~6)、週二後=週三到週日(2~6)、週三後=週四到週日(3~6)、週四後=週五到週日(4~6)、週五後=週六到週日(5~6)
-- 「X前」代表「週一到X的前一天」：週三前=週一到週二(0~1)、週五前=週一到週四(0~3)
+- 護理師若說「週三」、「週五」等星期敘述，無法確定是排班期間第幾天 → 列為 uncertain，請改說具體日期（如「3月5日」）
+- 計算 day 值時，請參考 period_context 中的 day 索引對照表，找出對應日期的 day 編號
 
 範例 1
-輸入：「我週三不能上班，其他時間盡量排早班」
-輸出：{"hard": [{"day": 2, "shift": null, "type": "unavailable", "note": "週三不能上班"}], "soft": [{"day": null, "shift": "M", "weight": 2, "note": "盡量排早班"}], "uncertain": []}
+輸入：「3月5日不能上班，其他時間盡量排早班」（假設 3月5日 = day 4）
+輸出：{"hard": [{"day": 4, "shift": null, "type": "unavailable", "note": "3月5日不能上班"}], "soft": [{"day": null, "shift": "M", "weight": 2, "note": "盡量排早班"}], "uncertain": []}
 
 範例 2
-輸入：「週六週日不要排夜班，如果可以週五休」
-輸出：{"hard": [{"day": 5, "shift": "N", "type": "unavailable", "note": "週六不排夜班"}, {"day": 6, "shift": "N", "type": "unavailable", "note": "週日不排夜班"}], "soft": [], "uncertain": [{"raw": "如果可以週五休", "reason": "語意模糊，不確定是硬性還是偏好"}]}
+輸入：「週六週日不要排夜班」
+輸出：{"hard": [], "soft": [], "uncertain": [{"raw": "週六週日不要排夜班", "reason": "星期敘述無法確定是排班期間第幾天，請提供具體日期（如3月8日、3月9日）"}]}
 
 範例 3
-輸入：「我這週請假」
-輸出：{"hard": [{"day": null, "shift": null, "type": "unavailable", "note": "整週請假"}], "soft": [], "uncertain": []}
+輸入：「我這個排班期間請假」
+輸出：{"hard": [{"day": null, "shift": null, "type": "unavailable", "note": "整個排班期間請假"}], "soft": [], "uncertain": []}
 
 範例 4
-輸入：「週三後不上班」
-輸出：{"hard": [{"day": 3, "shift": null, "type": "unavailable", "note": "週四不上班"}, {"day": 4, "shift": null, "type": "unavailable", "note": "週五不上班"}, {"day": 5, "shift": null, "type": "unavailable", "note": "週六不上班"}, {"day": 6, "shift": null, "type": "unavailable", "note": "週日不上班"}], "soft": [], "uncertain": []}
+輸入：「3月10日之後不上班」（假設 3月10日 = day 9，排班期間共14天）
+輸出：{"hard": [{"day": 10, "shift": null, "type": "unavailable", "note": "3月11日不上班"}, {"day": 11, "shift": null, "type": "unavailable", "note": "3月12日不上班"}, {"day": 12, "shift": null, "type": "unavailable", "note": "3月13日不上班"}, {"day": 13, "shift": null, "type": "unavailable", "note": "3月14日不上班"}], "soft": [], "uncertain": []}
 
 範例 5
-輸入：「週五前都可以上班，週末不行」
-輸出：{"hard": [{"day": 5, "shift": null, "type": "unavailable", "note": "週六不上班"}, {"day": 6, "shift": null, "type": "unavailable", "note": "週日不上班"}], "soft": [], "uncertain": []}"""
+輸入：「週三不能上班」
+輸出：{"hard": [], "soft": [], "uncertain": [{"raw": "週三不能上班", "reason": "星期敘述無法確定是排班期間第幾天，請提供具體日期"}]}"""
 
 
 def _period_to_date_context(period: str) -> str:
-    """將 period 字串展開為護理師友善的日期上下文"""
-    from datetime import datetime
+    """將 period 字串展開為完整 calendar day 索引對照表，供 LLM 參考"""
+    from datetime import datetime, timedelta
+    # 星期標籤：Python weekday() 0=Monday...6=Sunday
+    weekday_labels = ['週一', '週二', '週三', '週四', '週五', '週六', '週日']
     start_str, end_str = period.split("_")
     start = datetime.strptime(start_str, "%Y-%m-%d")
     end = datetime.strptime(end_str, "%Y-%m-%d")
-    today = datetime.now().strftime("%Y年%m月%d日")
-    return (
-        f"排班期間：{period}\n"
-        f"開始日期：{start.strftime('%Y年%m月%d日')}（{['週一','週二','週三','週四','週五','週六','週日'][start.weekday()]}）\n"
-        f"結束日期：{end.strftime('%Y年%m月%d日')}（{['週一','週二','週三','週四','週五','週六','週日'][end.weekday()]}）\n"
-        f"今天日期：{today}"
-    )
+    total_days = (end - start).days + 1
+
+    # 建立逐日對照表
+    lines = [f"排班期間：{period}（共 {total_days} 天）", "day 索引對照（完整列表）："]
+    for i in range(total_days):
+        date = start + timedelta(days=i)
+        label = weekday_labels[date.weekday()]
+        lines.append(f"  day {i} = {date.strftime('%Y-%m-%d')}（{label}）")
+
+    return "\n".join(lines)
 
 
 def _call_llm(text: str, period_context: str) -> dict:

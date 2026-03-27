@@ -35,3 +35,29 @@ def test_parse_llm_failure_returns_uncertain():
     assert result["soft"] == []
     assert len(result["uncertain"]) == 1
     assert result["uncertain"][0]["raw"] == "週三不能上班"
+
+
+def test_period_to_date_context_has_day_index_table():
+    """_period_to_date_context 應輸出完整 day 索引對照表"""
+    from backend.parser import _period_to_date_context
+    ctx = _period_to_date_context("2026-03-01_2026-03-31")
+    # 應包含 day 0 和 day 30
+    assert "day 0 = 2026-03-01" in ctx
+    assert "day 30 = 2026-03-31" in ctx
+    # 應包含星期標籤
+    assert "週日" in ctx  # 2026-03-01 是週日
+    assert "共 31 天" in ctx
+
+
+def test_weekday_reference_returns_uncertain():
+    """週三、週五 等星期敘述 → uncertain（無法確定是哪一天）"""
+    # mock LLM 回傳 uncertain（模擬 Gemini 遵守新規則的行為）
+    MOCK_UNCERTAIN = {
+        "hard": [],
+        "soft": [],
+        "uncertain": [{"raw": "週三不能上班", "reason": "星期敘述無法確定是第幾天，請提供具體日期"}]
+    }
+    with patch("backend.parser._call_llm", return_value=MOCK_UNCERTAIN):
+        result = parse_preference("nurse_01", "2026-03-01_2026-03-31", "週三不能上班")
+    assert result["uncertain"], "星期模糊敘述應回傳 uncertain"
+    assert result["hard"] == [], "不應有硬約束"
