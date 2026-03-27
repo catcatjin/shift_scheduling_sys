@@ -548,15 +548,24 @@ async function saveCellPref(employeeId, dayIndex, type, weight, period) {
   let hard = current.hard.filter(h => h.day !== dayIndex);
   let soft = current.soft.filter(s => s.day !== dayIndex);
 
-  // 步驟三：加入新條目（無偏好則不加）
+  // 步驟三：若設定軟偏好，檢查是否存在全域硬約束（day===null）衝突
+  if (type !== 'none' && type !== 'hard') {
+    const hasGlobalHard = hard.some(h => h.day === null);
+    if (hasGlobalHard) {
+      alert(`${employeeId} 有整週不可上班的全域約束，如需設定個別偏好，請先透過護理師輸入頁重新提交偏好。`);
+      return;
+    }
+  }
+
+  // 步驟四：加入新條目（無偏好則不加）
   if (type === 'hard') {
     hard.push({ day: dayIndex, shift: null, type: 'unavailable', note: `${dayIndex}日不可上班` });
   } else if (type !== 'none') {
     soft.push({ day: dayIndex, shift: type, weight, note: `${dayIndex}日偏好${SHIFT_LABELS[type]}班` });
   }
 
-  // 步驟四：POST /confirm 寫回後端
-  await fetch('/confirm', {
+  // 步驟五：POST /confirm 寫回後端
+  const confirmRes = await fetch('/confirm', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -567,6 +576,10 @@ async function saveCellPref(employeeId, dayIndex, type, weight, period) {
       original_text: current.original_text || '',
     }),
   });
+  if (!confirmRes.ok) {
+    alert(`儲存失敗（HTTP ${confirmRes.status}）`);
+    return;
+  }
 }
 
 // ---- 清除所有資料 ----
