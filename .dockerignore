@@ -1,0 +1,13 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+.env
+scheduling.db
+.claude
+docs
+tests
+shift_scheduling
+*.md
+.git
+tmp
