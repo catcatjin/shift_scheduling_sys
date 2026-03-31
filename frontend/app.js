@@ -935,10 +935,11 @@ async function submitAiParse() {
   const parsed = await res.json();
 
   if (!parsed.recognized) {
+    resultDiv._memoText = text;
     resultDiv.innerHTML = `
       <div style="padding:10px;background:#fff4e6;border:1px solid #ffd43b;border-radius:6px;font-size:0.88rem">
         ⚠️ 無法識別為已支援的規則類型，將儲存為<strong>僅備忘</strong>（不影響排班）。<br>
-        <button onclick="confirmAddMemoConstraint('${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="margin-top:8px;font-size:0.82rem;padding:4px 12px;border:2px solid #868e96;border-radius:4px;cursor:pointer;background:white">儲存為備忘</button>
+        <button onclick="confirmAddMemoConstraint()" style="margin-top:8px;font-size:0.82rem;padding:4px 12px;border:2px solid #868e96;border-radius:4px;cursor:pointer;background:white">儲存為備忘</button>
       </div>`;
   } else {
     resultDiv.innerHTML = `
@@ -967,7 +968,10 @@ async function confirmAddParsedConstraint() {
   renderConstraintPanel(_constraintsCache);
 }
 
-async function confirmAddMemoConstraint(text) {
+async function confirmAddMemoConstraint() {
+  const resultDiv = document.getElementById('ai-parse-result');
+  const text = resultDiv._memoText;
+  if (!text) return;
   const body = { key: `memo_${Date.now()}`, label: text.slice(0, 30), params: {}, note: text };
   const res = await fetch('/constraints', {
     method: 'POST',
