@@ -198,91 +198,8 @@ BUILTIN_CONSTRAINTS = [
 ]
 
 
-def seed_constraints():
-    """將內建約束 seed 進 DB（已存在的 key 跳過，不覆蓋使用者修改）"""
-    conn = get_conn()
-    cur = conn.cursor()
-    for c in BUILTIN_CONSTRAINTS:
-        cur.execute(
-            "INSERT OR IGNORE INTO constraints (key, label, group_type, params, default_params, enabled, is_builtin) "
-            "VALUES (?, ?, ?, ?, ?, 1, 1)",
-            (c["key"], c["label"], c["group_type"], c["params"], c["default_params"]),
-        )
-    conn.commit()
-    conn.close()
-
-
-def get_constraints() -> list[dict]:
-    """取得所有規則（含停用），依 group_type 排序：mandatory > adjustable > soft > custom"""
-    conn = get_conn()
-    cur = conn.cursor()
-    order = "CASE group_type WHEN 'mandatory' THEN 1 WHEN 'adjustable' THEN 2 WHEN 'soft' THEN 3 ELSE 4 END"
-    cur.execute(f"SELECT * FROM constraints ORDER BY {order}, id")
-    rows = cur.fetchall()
-    conn.close()
-    return [
-        {
-            "id": r["id"],
-            "key": r["key"],
-            "label": r["label"],
-            "group_type": r["group_type"],
-            "params": json.loads(r["params"]),
-            "default_params": json.loads(r["default_params"]),
-            "enabled": bool(r["enabled"]),
-            "is_builtin": bool(r["is_builtin"]),
-            "note": r["note"],
-        }
-        for r in rows
-    ]
-
-
-def update_constraint(constraint_id: int, params: dict | None, enabled: bool | None, note: str | None) -> dict | None:
-    """更新規則的 params / enabled / note。回傳更新後的規則，若不存在回傳 None。"""
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("SELECT * FROM constraints WHERE id = ?", (constraint_id,))
-    row = cur.fetchone()
-    if row is None:
-        conn.close()
-        return None
-    if params is not None:
-        cur.execute("UPDATE constraints SET params = ? WHERE id = ?", (json.dumps(params), constraint_id))
-    if enabled is not None:
-        cur.execute("UPDATE constraints SET enabled = ? WHERE id = ?", (int(enabled), constraint_id))
-    if note is not None:
-        cur.execute("UPDATE constraints SET note = ? WHERE id = ?", (note, constraint_id))
-    conn.commit()
-    cur.execute("SELECT * FROM constraints WHERE id = ?", (constraint_id,))
-    updated = cur.fetchone()
-    conn.close()
-    return {
-        "id": updated["id"],
-        "key": updated["key"],
-        "label": updated["label"],
-        "group_type": updated["group_type"],
-        "params": json.loads(updated["params"]),
-        "default_params": json.loads(updated["default_params"]),
-        "enabled": bool(updated["enabled"]),
-        "is_builtin": bool(updated["is_builtin"]),
-        "note": updated["note"],
-    }
-
-
-def create_constraint(key: str, label: str, params: dict, note: str | None) -> dict:
-    """新增自訂規則（is_builtin=0, enabled=0 預設停用）"""
-    conn = get_conn()
-    cur = conn.cursor()
-    params_str = json.dumps(params)
-    cur.execute(
-        "INSERT INTO constraints (key, label, group_type, params, default_params, enabled, is_builtin, note) "
-        "VALUES (?, ?, 'custom', ?, ?, 0, 0, ?)",
-        (key, label, params_str, params_str, note),
-    )
-    new_id = cur.lastrowid
-    conn.commit()
-    cur.execute("SELECT * FROM constraints WHERE id = ?", (new_id,))
-    row = cur.fetchone()
-    conn.close()
+def _row_to_constraint_dict(row) -> dict:
+    """將 constraints 資料列轉換成 API 用的 dict"""
     return {
         "id": row["id"],
         "key": row["key"],
@@ -296,16 +213,76 @@ def create_constraint(key: str, label: str, params: dict, note: str | None) -> d
     }
 
 
+def seed_constraints():
+    """將內建約束 seed 進 DB（已存在的 key 跳過，不覆蓋使用者修改）"""
+    with get_conn() as conn:
+        for c in BUILTIN_CONSTRAINTS:
+            conn.execute(
+                "INSERT OR IGNORE INTO constraints (key, label, group_type, params, default_params, enabled, is_builtin) "
+                "VALUES (?, ?, ?, ?, ?, 1, 1)",
+                (c["key"], c["label"], c["group_type"], c["params"], c["default_params"]),
+            )
+    conn.close()
+
+
+def get_constraints() -> list[dict]:
+    """取得所有規則（含停用），依 group_type 排序：mandatory > adjustable > soft > custom"""
+    order = "CASE group_type WHEN 'mandatory' THEN 1 WHEN 'adjustable' THEN 2 WHEN 'soft' THEN 3 ELSE 4 END"
+    with get_conn() as conn:
+        rows = conn.execute(f"SELECT * FROM constraints ORDER BY {order}, id").fetchall()
+    conn.close()
+    return [_row_to_constraint_dict(r) for r in rows]
+
+
+def update_constraint(constraint_id: int, params: dict | None, enabled: bool | None, note: str | None) -> dict | None:
+    """更新規則的 params / enabled / note。回傳更新後的規則，若不存在回傳 None。"""
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM constraints WHERE id = ?", (constraint_id,)).fetchone()
+        if row is None:
+            conn.close()
+            return None
+        # 三個參數全 None 時直接回傳現有資料，不 commit 也不多一次 SELECT
+        any_updated = params is not None or enabled is not None or note is not None
+        if not any_updated:
+            conn.close()
+            return _row_to_constraint_dict(row)
+        if params is not None:
+            conn.execute("UPDATE constraints SET params = ? WHERE id = ?", (json.dumps(params), constraint_id))
+        if enabled is not None:
+            conn.execute("UPDATE constraints SET enabled = ? WHERE id = ?", (int(enabled), constraint_id))
+        if note is not None:
+            conn.execute("UPDATE constraints SET note = ? WHERE id = ?", (note, constraint_id))
+        updated = conn.execute("SELECT * FROM constraints WHERE id = ?", (constraint_id,)).fetchone()
+    conn.close()
+    return _row_to_constraint_dict(updated)
+
+
+def create_constraint(key: str, label: str, params: dict, note: str | None) -> dict:
+    """新增自訂規則（is_builtin=0, enabled=0 預設停用）"""
+    params_str = json.dumps(params)
+    with get_conn() as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO constraints (key, label, group_type, params, default_params, enabled, is_builtin, note) "
+                "VALUES (?, ?, 'custom', ?, ?, 0, 0, ?)",
+                (key, label, params_str, params_str, note),
+            )
+        except sqlite3.IntegrityError:
+            conn.close()
+            raise ValueError(f"constraint key '{key}' 已存在")
+        new_id = cur.lastrowid
+        row = conn.execute("SELECT * FROM constraints WHERE id = ?", (new_id,)).fetchone()
+    conn.close()
+    return _row_to_constraint_dict(row)
+
+
 def delete_constraint(constraint_id: int) -> bool:
     """刪除自訂規則（is_builtin=1 不可刪除）。成功回傳 True，否則回傳 False。"""
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("SELECT is_builtin FROM constraints WHERE id = ?", (constraint_id,))
-    row = cur.fetchone()
-    if row is None or row["is_builtin"]:
-        conn.close()
-        return False
-    cur.execute("DELETE FROM constraints WHERE id = ?", (constraint_id,))
-    conn.commit()
+    with get_conn() as conn:
+        row = conn.execute("SELECT is_builtin FROM constraints WHERE id = ?", (constraint_id,)).fetchone()
+        if row is None or row["is_builtin"]:
+            conn.close()
+            return False
+        conn.execute("DELETE FROM constraints WHERE id = ?", (constraint_id,))
     conn.close()
     return True
