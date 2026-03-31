@@ -8,7 +8,7 @@ from backend.config import (
 NUM_SHIFTS = 4
 
 
-def solve(period: str, preferences: list[dict]) -> dict:
+def solve(period: str, preferences: list[dict], constraints: list[dict] | None = None) -> dict:
     """
     執行排班求解。
     period: "YYYY-MM-DD_YYYY-MM-DD"（含頭含尾）
@@ -21,6 +21,27 @@ def solve(period: str, preferences: list[dict]) -> dict:
     end = date.fromisoformat(end_str)
     num_days = (end - start).days + 1
     # start_weekday 已移除（v3 改用 calendar day index）
+
+    # 建立 constraints 查找表（key → constraint）
+    # constraints=None 時使用 hardcode 預設值（向後相容）
+    cmap: dict = {}
+    if constraints:
+        for c in constraints:
+            cmap[c["key"]] = c
+
+    def _val(key: str, param: str, default):
+        """從 cmap 取得參數值；若 key 不存在或停用則回傳 default"""
+        c = cmap.get(key)
+        if c and c.get("enabled"):
+            return c["params"].get(param, default)
+        return default
+
+    def _enabled(key: str) -> bool:
+        """回傳規則是否啟用（cmap 不存在時視為啟用，保持預設行為）"""
+        c = cmap.get(key)
+        if c is None:
+            return True   # 未傳入 constraints 時，預設全部啟用
+        return bool(c.get("enabled"))
 
     model = cp_model.CpModel()
     employees = EMPLOYEES
@@ -40,65 +61,87 @@ def solve(period: str, preferences: list[dict]) -> dict:
             model.add_exactly_one(work[e, s, d] for s in range(NUM_SHIFTS))
 
     # 每班最低人力需求
-    for s, min_count in MIN_STAFF.items():
-        for d in range(num_days):
-            model.add(
-                sum(work[e, s, d] for e in range(num_employees)) >= min_count
-            )
+    if _enabled("min_staff"):
+        morning_min = _val("min_staff", "morning", MIN_STAFF[SHIFT_MORNING])
+        afternoon_min = _val("min_staff", "afternoon", MIN_STAFF[SHIFT_AFTERNOON])
+        night_min = _val("min_staff", "night", MIN_STAFF[SHIFT_NIGHT])
+        staff_mins = {SHIFT_MORNING: morning_min, SHIFT_AFTERNOON: afternoon_min, SHIFT_NIGHT: night_min}
+        for s, min_count in staff_mins.items():
+            for d in range(num_days):
+                model.add(sum(work[e, s, d] for e in range(num_employees)) >= min_count)
 
-    # 換班間隔禁止（勞基法第 34 條）：夜班後不能接早班或午班；午班後不能接夜班
+    # 換班間隔禁止（勞基法第 34 條）：mandatory，永遠套用，不可停用
     for e in range(num_employees):
         for d in range(num_days - 1):
             model.add(work[e, SHIFT_NIGHT, d] + work[e, SHIFT_MORNING, d+1] <= 1)
             model.add(work[e, SHIFT_AFTERNOON, d] + work[e, SHIFT_NIGHT, d+1] <= 1)
             model.add(work[e, SHIFT_NIGHT, d] + work[e, SHIFT_AFTERNOON, d+1] <= 1)
 
-    # 連續工作上限 6 天（滑動視窗，自動延伸至 num_days）
-    for e in range(num_employees):
-        for start_d in range(num_days - 6):
-            model.add(
-                sum(
-                    work[e, s, start_d + d]
-                    for d in range(7)
-                    for s in range(1, NUM_SHIFTS)  # s=1,2,3 為有工作的班別
-                ) <= 6
-            )
+    # 連續工作上限（滑動視窗）
+    if _enabled("max_consecutive_work"):
+        max_work = _val("max_consecutive_work", "value", 6)
+        window = max_work + 1
+        for e in range(num_employees):
+            for start_d in range(num_days - max_work):
+                model.add(
+                    sum(
+                        work[e, s, start_d + d]
+                        for d in range(window)
+                        for s in range(1, NUM_SHIFTS)
+                    ) <= max_work
+                )
 
-    # 連續夜班上限 4 天（滑動視窗）
-    for e in range(num_employees):
-        for start_d in range(num_days - 4):
-            model.add(
-                sum(work[e, SHIFT_NIGHT, start_d + d] for d in range(5)) <= 4
-            )
+    # 連續夜班上限（滑動視窗）
+    if _enabled("max_consecutive_night"):
+        max_night = _val("max_consecutive_night", "value", 4)
+        for e in range(num_employees):
+            for start_d in range(num_days - max_night):
+                model.add(
+                    sum(work[e, SHIFT_NIGHT, start_d + d] for d in range(max_night + 1)) <= max_night
+                )
 
-    # 連續休假上限 2 天（滑動視窗）
-    for e in range(num_employees):
-        for start_d in range(num_days - 2):
-            model.add(
-                sum(work[e, SHIFT_OFF, start_d + d] for d in range(3)) <= 2
-            )
+    # 連續休假上限（滑動視窗）
+    if _enabled("max_consecutive_off"):
+        max_off = _val("max_consecutive_off", "value", 2)
+        window_off = max_off + 1
+        for e in range(num_employees):
+            for start_d in range(num_days - max_off):
+                model.add(
+                    sum(work[e, SHIFT_OFF, start_d + d] for d in range(window_off)) <= max_off
+                )
 
-    # 每 7 天 block 的週約束（勞基法）
+    # 每 7 天 block 的週約束
     num_weeks = num_days // 7
     remainder = num_days % 7
 
     for w in range(num_weeks):
         block = range(w * 7, (w + 1) * 7)
         for e in range(num_employees):
-            # 每週至少 1 天休假
-            model.add(sum(work[e, SHIFT_OFF, d] for d in block) >= 1)
-            # 每週夜班最多 4 天
-            model.add(sum(work[e, SHIFT_NIGHT, d] for d in block) <= 4)
+            # 每週至少休假
+            if _enabled("min_weekly_off"):
+                min_off = _val("min_weekly_off", "value", 1)
+                model.add(sum(work[e, SHIFT_OFF, d] for d in block) >= min_off)
+            # 每週夜班上限
+            if _enabled("max_weekly_night"):
+                max_wn = _val("max_weekly_night", "value", 4)
+                model.add(sum(work[e, SHIFT_NIGHT, d] for d in block) <= max_wn)
 
     # 尾巴 block（不足 7 天，比例縮放）
     if remainder >= 2:
         tail_start = num_weeks * 7
         tail_days = range(tail_start, num_days)
-        tail_night_max = max(1, round(4 * remainder / 7))
-        for e in range(num_employees):
-            # 尾巴不加休假下限（MIN_STAFF 限制 + 天數不足會導致無解）
-            # 休假需求已由 sliding window 連續工作≤6天 涵蓋
-            model.add(sum(work[e, SHIFT_NIGHT, d] for d in tail_days) <= tail_night_max)
+        if _enabled("max_weekly_night"):
+            max_wn = _val("max_weekly_night", "value", 4)
+            tail_night_max = max(1, round(max_wn * remainder / 7))
+            for e in range(num_employees):
+                model.add(sum(work[e, SHIFT_NIGHT, d] for d in tail_days) <= tail_night_max)
+
+    # 自訂規則：整期夜班上限（max_monthly_night）
+    for c in (constraints or []):
+        if c["key"] == "max_monthly_night" and c.get("enabled"):
+            max_mn = c["params"].get("value", 31)
+            for e in range(num_employees):
+                model.add(sum(work[e, SHIFT_NIGHT, d] for d in range(num_days)) <= max_mn)
 
     # 偏好約束
     # day 欄位為 calendar day index（0=period 第 1 天），None 表示套用全部天數
@@ -145,16 +188,19 @@ def solve(period: str, preferences: list[dict]) -> dict:
                     # 整天不可用，強制排休
                     model.add(work[e, SHIFT_OFF, d] == 1)
 
-    # 系統 soft：每 7 天 block 休假少於 2 天加懲罰，鼓勵至少 2 天休假
-    for w in range(num_weeks):
-        block = range(w * 7, (w + 1) * 7)
-        for e in range(num_employees):
-            rest_count = sum(work[e, SHIFT_OFF, d] for d in block)
-            under_rest = model.new_int_var(0, 2, f"under_rest_{e}_{w}")
-            diff = model.new_int_var(-7, 2, f"diff_{e}_{w}")
-            model.add(diff == 2 - rest_count)
-            model.add_max_equality(under_rest, [diff, model.new_constant(0)])
-            obj_terms.append(under_rest * 3)
+    # 系統 soft：每 7 天 block 休假少於 target 天加懲罰，鼓勵足夠休假
+    if _enabled("soft_weekly_off"):
+        soft_target = _val("soft_weekly_off", "target", 2)
+        soft_penalty = _val("soft_weekly_off", "penalty", 3)
+        for w in range(num_weeks):
+            block = range(w * 7, (w + 1) * 7)
+            for e in range(num_employees):
+                rest_count = sum(work[e, SHIFT_OFF, d] for d in block)
+                under_rest = model.new_int_var(0, soft_target, f"under_rest_{e}_{w}")
+                diff = model.new_int_var(-7, soft_target, f"diff_{e}_{w}")
+                model.add(diff == soft_target - rest_count)
+                model.add_max_equality(under_rest, [diff, model.new_constant(0)])
+                obj_terms.append(under_rest * soft_penalty)
 
     if obj_terms:
         model.minimize(sum(obj_terms))
