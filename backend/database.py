@@ -222,7 +222,6 @@ def seed_constraints():
                 "VALUES (?, ?, ?, ?, ?, 1, 1)",
                 (c["key"], c["label"], c["group_type"], c["params"], c["default_params"]),
             )
-    conn.close()
 
 
 def get_constraints() -> list[dict]:
@@ -230,7 +229,6 @@ def get_constraints() -> list[dict]:
     order = "CASE group_type WHEN 'mandatory' THEN 1 WHEN 'adjustable' THEN 2 WHEN 'soft' THEN 3 ELSE 4 END"
     with get_conn() as conn:
         rows = conn.execute(f"SELECT * FROM constraints ORDER BY {order}, id").fetchall()
-    conn.close()
     return [_row_to_constraint_dict(r) for r in rows]
 
 
@@ -239,12 +237,10 @@ def update_constraint(constraint_id: int, params: dict | None, enabled: bool | N
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM constraints WHERE id = ?", (constraint_id,)).fetchone()
         if row is None:
-            conn.close()
             return None
         # 三個參數全 None 時直接回傳現有資料，不 commit 也不多一次 SELECT
         any_updated = params is not None or enabled is not None or note is not None
         if not any_updated:
-            conn.close()
             return _row_to_constraint_dict(row)
         if params is not None:
             conn.execute("UPDATE constraints SET params = ? WHERE id = ?", (json.dumps(params), constraint_id))
@@ -253,7 +249,6 @@ def update_constraint(constraint_id: int, params: dict | None, enabled: bool | N
         if note is not None:
             conn.execute("UPDATE constraints SET note = ? WHERE id = ?", (note, constraint_id))
         updated = conn.execute("SELECT * FROM constraints WHERE id = ?", (constraint_id,)).fetchone()
-    conn.close()
     return _row_to_constraint_dict(updated)
 
 
@@ -268,11 +263,9 @@ def create_constraint(key: str, label: str, params: dict, note: str | None) -> d
                 (key, label, params_str, params_str, note),
             )
         except sqlite3.IntegrityError:
-            conn.close()
             raise ValueError(f"constraint key '{key}' 已存在")
         new_id = cur.lastrowid
         row = conn.execute("SELECT * FROM constraints WHERE id = ?", (new_id,)).fetchone()
-    conn.close()
     return _row_to_constraint_dict(row)
 
 
@@ -281,8 +274,6 @@ def delete_constraint(constraint_id: int) -> bool:
     with get_conn() as conn:
         row = conn.execute("SELECT is_builtin FROM constraints WHERE id = ?", (constraint_id,)).fetchone()
         if row is None or row["is_builtin"]:
-            conn.close()
             return False
         conn.execute("DELETE FROM constraints WHERE id = ?", (constraint_id,))
-    conn.close()
     return True
