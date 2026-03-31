@@ -173,3 +173,48 @@ def test_day_null_applies_to_all_days():
     if result["status"] in ("optimal", "feasible"):
         nurse01 = next(e for e in result["schedule"] if e["employee_id"] == "nurse_01")
         assert all(d != "N" for d in nurse01["days"]), "nurse_01 整週不應有夜班"
+
+
+def test_solve_with_constraints_empty_list():
+    """傳入空 constraints list，行為應與不傳相同（使用預設值）"""
+    period = _period("2026-03-02", 7)
+    result = solve(period=period, preferences=[], constraints=[])
+    assert result["status"] in ("optimal", "feasible")
+    assert len(result["schedule"]) == 12
+
+
+def test_solve_with_constraints_disabled_min_staff():
+    """停用 min_staff 約束後仍可解（夜班最低 0 人）"""
+    period = _period("2026-03-02", 7)
+    constraints = [
+        {"key": "min_staff", "enabled": False, "params": {"morning": 4, "afternoon": 3, "night": 2}, "group_type": "adjustable"},
+    ]
+    result = solve(period=period, preferences=[], constraints=constraints)
+    assert result["status"] in ("optimal", "feasible")
+
+
+def test_solve_with_constraints_strict_night_limit():
+    """每7天夜班上限設為 2，solver 應仍可解且每人夜班不超過 2"""
+    period = _period("2026-03-02", 7)
+    constraints = [
+        {"key": "max_weekly_night", "enabled": True, "params": {"value": 2}, "group_type": "adjustable"},
+    ]
+    result = solve(period=period, preferences=[], constraints=constraints)
+    assert result["status"] in ("optimal", "feasible")
+    # 驗證每人 7 天內夜班 ≤ 2
+    for entry in result["schedule"]:
+        night_count = sum(1 for d in entry["days"] if d == "N")
+        assert night_count <= 2, f"{entry['employee_id']} 夜班 {night_count} 天，超過上限 2"
+
+
+def test_solve_with_max_monthly_night():
+    """自訂規則 max_monthly_night=2，整期夜班不超過 2 次"""
+    period = _period("2026-03-02", 7)
+    constraints = [
+        {"key": "max_monthly_night", "enabled": True, "params": {"value": 2}, "group_type": "custom"},
+    ]
+    result = solve(period=period, preferences=[], constraints=constraints)
+    assert result["status"] in ("optimal", "feasible")
+    for entry in result["schedule"]:
+        night_count = sum(1 for d in entry["days"] if d == "N")
+        assert night_count <= 2, f"{entry['employee_id']} 夜班 {night_count} 天，超過上限 2"
