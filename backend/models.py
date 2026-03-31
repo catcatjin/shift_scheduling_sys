@@ -68,3 +68,30 @@ class ScheduleResponse(BaseModel):
     schedule: list[ScheduleEntry]
     violations: list[Violation]
     conflicts: list[str]             # infeasible 時列出衝突說明
+
+
+# ---------- 規則約束相關 ----------
+
+class ConstraintUpdate(BaseModel):
+    params: Optional[dict] = None
+    enabled: Optional[bool] = None
+    note: Optional[str] = None
+
+
+class ConstraintCreate(BaseModel):
+    key: str       # 自訂規則的唯一鍵，e.g. "max_monthly_night" 或 "custom_001"
+    label: str     # 顯示名稱
+    params: dict   # 參數 JSON
+    note: Optional[str] = None
+
+
+class ConstraintParseRequest(BaseModel):
+    text: str      # 護理長輸入的自然語言，e.g. "每個人每月夜班不超過10次"
+
+
+class ConstraintParseResponse(BaseModel):
+    key: str          # 識別到的規則類型，"unknown" 表示無法識別
+    label: str        # 建議的顯示名稱
+    params: dict      # 識別到的參數
+    note: str         # 原始輸入文字（供備忘）
+    recognized: bool  # True = solver 可執行；False = 僅備忘
