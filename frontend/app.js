@@ -76,8 +76,9 @@ async function init() {
     });
   }
 
-  // 班表頁：自動載入偏好格子與班表
+  // 班表頁：自動載入規則約束、偏好格子與班表
   if (document.getElementById('schedule-table')) {
+    loadConstraints();
     loadPreferences();
     loadSchedule();
   }
@@ -613,3 +614,369 @@ async function clearAll() {
 }
 
 init();
+
+// ========== 規則約束面板 ==========
+
+let _constraintsCache = [];  // 快取，供修改比對用
+
+/** 頁面載入時呼叫：取得規則並渲染面板 */
+async function loadConstraints() {
+  const res = await fetch('/constraints');
+  _constraintsCache = await res.json();
+  renderConstraintPanel(_constraintsCache);
+}
+
+/** 摺疊/展開面板 */
+function toggleConstraintPanel() {
+  const body = document.getElementById('constraint-body');
+  const arrow = document.getElementById('constraint-summary');
+  if (body.style.display === 'none') {
+    body.style.display = '';
+    arrow.textContent = arrow.textContent.replace('▶', '▼');
+  } else {
+    body.style.display = 'none';
+    arrow.textContent = arrow.textContent.replace('▼', '▶');
+  }
+}
+
+/** 渲染整個規則面板 */
+function renderConstraintPanel(constraints) {
+  const body = document.getElementById('constraint-body');
+  const summary = document.getElementById('constraint-summary');
+  if (!body || !summary) return;
+
+  const builtin = constraints.filter(c => c.is_builtin);
+  const custom  = constraints.filter(c => !c.is_builtin);
+  summary.textContent = `共 ${constraints.length} 條（${builtin.length} 內建 / ${custom.length} 自訂） ▼`;
+
+  const groups = [
+    { type: 'mandatory', icon: '🔒', title: '強制規則（不可停用）' },
+    { type: 'adjustable', icon: '⚙️', title: '可調整規則（含預設值）' },
+    { type: 'soft',       icon: '💡', title: '鼓勵性規則（軟約束）' },
+    { type: 'custom',     icon: '✏️', title: '自訂規則' },
+  ];
+
+  let html = '';
+  for (const g of groups) {
+    const items = constraints.filter(c => c.group_type === g.type);
+    if (g.type !== 'custom' && items.length === 0) continue;
+
+    html += `<div style="font-size:0.78rem;font-weight:700;color:#495057;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:10px;border-left:3px solid #495057;padding-left:8px">${g.icon} ${g.title}</div>`;
+    html += `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">`;
+
+    if (g.type === 'custom' && items.length === 0) {
+      html += `<div style="color:#868e96;font-size:0.85rem;padding:8px 12px;background:#f8f9fa;border-radius:6px;border:1px dashed #ced4da">尚無自訂規則</div>`;
+    } else {
+      for (const c of items) {
+        html += renderConstraintRow(c);
+      }
+    }
+    html += `</div>`;
+  }
+
+  // 新增按鈕列
+  html += `
+    <div style="display:flex;gap:10px;margin-top:4px">
+      <button onclick="showAddConstraintForm()" style="font-size:0.85rem;padding:7px 16px;border:2px solid #495057;border-radius:6px;background:white;cursor:pointer;color:#212529;font-weight:600">＋ 結構化新增</button>
+      <button onclick="showAiParseForm()" style="font-size:0.85rem;padding:7px 16px;border:2px solid #1971c2;border-radius:6px;background:white;cursor:pointer;color:#1971c2;font-weight:600">✨ AI 解析新增</button>
+    </div>
+    <div id="add-constraint-form" style="display:none;margin-top:12px"></div>
+  `;
+
+  body.innerHTML = html;
+}
+
+/** 渲染單條規則列 */
+function renderConstraintRow(c) {
+  const isMandatory = c.group_type === 'mandatory';
+  const isModified = !isMandatory && JSON.stringify(c.params) !== JSON.stringify(c.default_params);
+  const isDisabled = !c.enabled;
+
+  const borderStyle = isModified
+    ? 'border:2px solid #e8590c;background:#fff4e6'
+    : 'border:1px solid #ced4da;background:#f8f9fa';
+
+  const rowStyle = isDisabled
+    ? 'border:1px solid #ced4da;background:#f1f3f5'
+    : borderStyle;
+
+  let label = buildConstraintLabel(c);
+  if (isDisabled) {
+    label = `<span style="text-decoration:line-through;color:#495057;font-weight:500">${label}</span>`;
+  } else {
+    label = `<span style="color:#212529;font-weight:500">${label}</span>`;
+  }
+
+  let warningBadge = '';
+  if (isModified) {
+    const defaultStr = formatDefaultParams(c);
+    warningBadge = `<span style="color:#c92a2a;font-size:0.82rem;font-weight:700;white-space:nowrap">⚠️ 已修改（預設：${defaultStr}）</span>
+                    <button onclick="revertConstraint(${c.id})" style="font-size:0.78rem;color:#1971c2;border:1px solid #1971c2;border-radius:4px;cursor:pointer;padding:2px 8px;font-weight:600;background:white;white-space:nowrap">還原</button>`;
+  }
+
+  let statusBadge = '';
+  if (!c.is_builtin) {
+    statusBadge = c.enabled
+      ? `<span style="font-size:0.78rem;color:#2b8a3e;background:#d3f9d8;padding:3px 9px;border-radius:4px;font-weight:700;border:1px solid #8ce99a">● 啟用</span>`
+      : `<span style="font-size:0.78rem;color:#495057;background:#dee2e6;padding:3px 9px;border-radius:4px;font-weight:700;border:1px solid #adb5bd">停用・備忘</span>`;
+  }
+
+  let deleteBtn = '';
+  if (!c.is_builtin) {
+    deleteBtn = `<button onclick="deleteConstraint(${c.id})" style="font-size:0.82rem;color:#c92a2a;background:none;border:1px solid #c92a2a;border-radius:4px;cursor:pointer;padding:2px 8px">刪除</button>`;
+  }
+
+  let mandatoryBadge = '';
+  if (isMandatory) {
+    mandatoryBadge = `<span style="font-size:0.75rem;color:#1864ab;background:#d0ebff;padding:3px 9px;border-radius:4px;font-weight:600;border:1px solid #74c0fc">勞基法 §34</span>
+                      <span style="font-size:0.78rem;color:#495057;font-weight:600">🔒 強制</span>`;
+  }
+
+  const checkboxDisabled = isMandatory ? 'disabled' : '';
+  const checkboxChecked  = c.enabled ? 'checked' : '';
+  const onchange = isMandatory ? '' : `onchange="toggleConstraint(${c.id}, this.checked)"`;
+
+  return `
+    <div style="display:flex;align-items:center;gap:10px;padding:9px 12px;${rowStyle};border-radius:6px;font-size:0.88rem">
+      <label style="display:flex;align-items:center;gap:6px;cursor:${isMandatory ? 'default' : 'pointer'}">
+        <input type="checkbox" ${checkboxChecked} ${checkboxDisabled} ${onchange} style="width:16px;height:16px;accent-color:#1971c2">
+      </label>
+      <span style="flex:1">${label}</span>
+      ${mandatoryBadge}
+      ${warningBadge}
+      ${statusBadge}
+      ${deleteBtn}
+    </div>`;
+}
+
+/** 根據規則的 key 建立可讀的標籤文字（含 inline input） */
+function buildConstraintLabel(c) {
+  const p = c.params;
+  const id = c.id;
+  const disabled = c.group_type === 'mandatory' ? 'disabled' : '';
+
+  const inputStyle = `width:46px;text-align:center;border:2px solid #868e96;border-radius:4px;font-size:0.88rem;color:#212529;padding:2px`;
+  const inp = (name, val) =>
+    `<input type="number" value="${val}" min="0" max="99" ${disabled}
+       style="${inputStyle}"
+       onchange="updateConstraintParam(${id}, '${name}', this.value)">`;
+
+  switch (c.key) {
+    case 'shift_transition':
+      return '換班間隔：夜班後不得接早班或午班；午班後不得接夜班';
+    case 'max_consecutive_work':
+      return `連續工作上限 ≤ ${inp('value', p.value)} 天（滑動視窗）`;
+    case 'max_consecutive_night':
+      return `連續夜班上限 ≤ ${inp('value', p.value)} 天（滑動視窗）`;
+    case 'max_consecutive_off':
+      return `連續休假上限 ≤ ${inp('value', p.value)} 天（任意3天內）`;
+    case 'min_weekly_off':
+      return `每7天區塊至少休假 ≥ ${inp('value', p.value)} 天`;
+    case 'max_weekly_night':
+      return `每7天區塊夜班上限 ≤ ${inp('value', p.value)} 天`;
+    case 'min_staff': {
+      const mBorder = p.morning !== c.default_params.morning ? '2px solid #e8590c' : '2px solid #868e96';
+      const aBorder = p.afternoon !== c.default_params.afternoon ? '2px solid #e8590c' : '2px solid #868e96';
+      const nBorder = p.night !== c.default_params.night ? '2px solid #e8590c' : '2px solid #868e96';
+      return `每班最低人力：早班 ≥ <input type="number" value="${p.morning}" min="0" max="12" ${disabled} style="width:46px;text-align:center;border:${mBorder};border-radius:4px;font-size:0.88rem;color:#212529;padding:2px" onchange="updateConstraintParam(${id}, 'morning', this.value)">
+              &nbsp;午班 ≥ <input type="number" value="${p.afternoon}" min="0" max="12" ${disabled} style="width:46px;text-align:center;border:${aBorder};border-radius:4px;font-size:0.88rem;color:#212529;padding:2px" onchange="updateConstraintParam(${id}, 'afternoon', this.value)">
+              &nbsp;夜班 ≥ <input type="number" value="${p.night}" min="0" max="12" ${disabled} style="width:46px;text-align:center;border:${nBorder};border-radius:4px;font-size:0.88rem;color:#212529;padding:2px" onchange="updateConstraintParam(${id}, 'night', this.value)"> 人`;
+    }
+    case 'soft_weekly_off':
+      return `每7天區塊建議休假 ≥ ${inp('target', p.target)} 天（未達到加 ${inp('penalty', p.penalty)} 懲罰分）`;
+    case 'max_monthly_night':
+      return `整期每人夜班上限 ≤ ${inp('value', p.value)} 次`;
+    default:
+      return `${escapeHtml(c.label)}（${escapeHtml(JSON.stringify(p))}）`;
+  }
+}
+
+/** 格式化預設值供 ⚠️ 警告顯示 */
+function formatDefaultParams(c) {
+  const d = c.default_params;
+  switch (c.key) {
+    case 'min_staff': return `早${d.morning}/午${d.afternoon}/夜${d.night}`;
+    case 'soft_weekly_off': return `目標${d.target}天/懲罰${d.penalty}分`;
+    default: return String(d.value);
+  }
+}
+
+/** 修改單一 param 後立即存回 DB */
+async function updateConstraintParam(constraintId, paramName, rawValue) {
+  const value = Number(rawValue);
+  const c = _constraintsCache.find(x => x.id === constraintId);
+  if (!c) return;
+  const newParams = { ...c.params, [paramName]: value };
+  const res = await fetch(`/constraints/${constraintId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ params: newParams }),
+  });
+  if (!res.ok) { alert('儲存失敗'); return; }
+  const updated = await res.json();
+  const idx = _constraintsCache.findIndex(x => x.id === constraintId);
+  _constraintsCache[idx] = updated;
+  renderConstraintPanel(_constraintsCache);
+}
+
+/** 啟用/停用規則 */
+async function toggleConstraint(constraintId, enabled) {
+  const res = await fetch(`/constraints/${constraintId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) { alert('更新失敗'); return; }
+  const updated = await res.json();
+  const idx = _constraintsCache.findIndex(x => x.id === constraintId);
+  _constraintsCache[idx] = updated;
+  renderConstraintPanel(_constraintsCache);
+}
+
+/** 還原為預設值 */
+async function revertConstraint(constraintId) {
+  const c = _constraintsCache.find(x => x.id === constraintId);
+  if (!c) return;
+  const res = await fetch(`/constraints/${constraintId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ params: c.default_params }),
+  });
+  if (!res.ok) { alert('還原失敗'); return; }
+  const updated = await res.json();
+  const idx = _constraintsCache.findIndex(x => x.id === constraintId);
+  _constraintsCache[idx] = updated;
+  renderConstraintPanel(_constraintsCache);
+}
+
+/** 刪除自訂規則 */
+async function deleteConstraint(constraintId) {
+  if (!confirm('確定要刪除此規則？')) return;
+  const res = await fetch(`/constraints/${constraintId}`, { method: 'DELETE' });
+  if (res.status === 204) {
+    _constraintsCache = _constraintsCache.filter(x => x.id !== constraintId);
+    renderConstraintPanel(_constraintsCache);
+  } else {
+    alert('刪除失敗');
+  }
+}
+
+/** 顯示結構化新增表單 */
+function showAddConstraintForm() {
+  const formDiv = document.getElementById('add-constraint-form');
+  formDiv.style.display = 'block';
+  formDiv.innerHTML = `
+    <div style="border:2px solid #adb5bd;border-radius:8px;padding:12px 14px;background:#f8f9fa">
+      <div style="font-weight:700;margin-bottom:10px;color:#212529">新增自訂規則</div>
+      <label style="font-size:0.88rem;color:#212529">規則類型：
+        <select id="new-constraint-key" style="margin-left:6px;border:2px solid #868e96;border-radius:4px;padding:3px 8px;font-size:0.88rem">
+          <option value="max_monthly_night">整期每人夜班上限</option>
+        </select>
+      </label>
+      <span style="font-size:0.88rem;color:#212529;margin-left:12px">數值：
+        <input type="number" id="new-constraint-value" value="10" min="1" max="99"
+          style="width:52px;text-align:center;border:2px solid #868e96;border-radius:4px;font-size:0.88rem;padding:2px">
+      </span>
+      <span style="font-size:0.88rem;color:#868e96;margin-left:6px">次</span>
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <button onclick="submitAddConstraint()" style="font-size:0.85rem;padding:6px 16px;border:2px solid #2b8a3e;border-radius:6px;background:#2b8a3e;cursor:pointer;color:white;font-weight:600">新增</button>
+        <button onclick="document.getElementById('add-constraint-form').style.display='none'" style="font-size:0.85rem;padding:6px 16px;border:2px solid #adb5bd;border-radius:6px;background:white;cursor:pointer;color:#495057;font-weight:600">取消</button>
+      </div>
+    </div>`;
+}
+
+async function submitAddConstraint() {
+  const key   = document.getElementById('new-constraint-key').value;
+  const value = Number(document.getElementById('new-constraint-value').value);
+  const labels = { max_monthly_night: '整期每人夜班上限' };
+  const body = { key, label: labels[key] || key, params: { value } };
+  const res = await fetch('/constraints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert('新增失敗'); return; }
+  const newC = await res.json();
+  _constraintsCache.push(newC);
+  document.getElementById('add-constraint-form').style.display = 'none';
+  renderConstraintPanel(_constraintsCache);
+}
+
+/** 顯示 AI 解析表單 */
+function showAiParseForm() {
+  const formDiv = document.getElementById('add-constraint-form');
+  formDiv.style.display = 'block';
+  formDiv.innerHTML = `
+    <div style="border:2px solid #1971c2;border-radius:8px;padding:12px 14px;background:#f8f9fa">
+      <div style="font-weight:700;margin-bottom:10px;color:#212529">✨ AI 解析新增規則</div>
+      <label style="font-size:0.88rem;color:#212529;display:block">描述你的規則：
+        <input type="text" id="ai-parse-input" placeholder="例：每人每月夜班不超過10次"
+          style="width:100%;margin-top:6px;border:2px solid #868e96;border-radius:4px;font-size:0.88rem;padding:6px;box-sizing:border-box">
+      </label>
+      <div id="ai-parse-result" style="margin-top:10px"></div>
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <button onclick="submitAiParse()" style="font-size:0.85rem;padding:6px 16px;border:2px solid #1971c2;border-radius:6px;background:#1971c2;cursor:pointer;color:white;font-weight:600">解析</button>
+        <button onclick="document.getElementById('add-constraint-form').style.display='none'" style="font-size:0.85rem;padding:6px 16px;border:2px solid #adb5bd;border-radius:6px;background:white;cursor:pointer;color:#495057;font-weight:600">取消</button>
+      </div>
+    </div>`;
+}
+
+async function submitAiParse() {
+  const text = document.getElementById('ai-parse-input').value.trim();
+  if (!text) return;
+  const resultDiv = document.getElementById('ai-parse-result');
+  resultDiv.innerHTML = '<span style="color:#868e96;font-size:0.88rem">解析中…</span>';
+
+  const res = await fetch('/constraints/parse', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  const parsed = await res.json();
+
+  if (!parsed.recognized) {
+    resultDiv.innerHTML = `
+      <div style="padding:10px;background:#fff4e6;border:1px solid #ffd43b;border-radius:6px;font-size:0.88rem">
+        ⚠️ 無法識別為已支援的規則類型，將儲存為<strong>僅備忘</strong>（不影響排班）。<br>
+        <button onclick="confirmAddMemoConstraint('${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="margin-top:8px;font-size:0.82rem;padding:4px 12px;border:2px solid #868e96;border-radius:4px;cursor:pointer;background:white">儲存為備忘</button>
+      </div>`;
+  } else {
+    resultDiv.innerHTML = `
+      <div style="padding:10px;background:#d3f9d8;border:1px solid #8ce99a;border-radius:6px;font-size:0.88rem">
+        ✅ 識別成功：<strong>${escapeHtml(parsed.label)}</strong>（${escapeHtml(JSON.stringify(parsed.params))}）<br>
+        <button onclick="confirmAddParsedConstraint()" style="margin-top:8px;font-size:0.82rem;padding:4px 12px;border:2px solid #2b8a3e;border-radius:4px;cursor:pointer;background:#2b8a3e;color:white;font-weight:600">確認新增</button>
+      </div>`;
+    resultDiv._parsed = parsed;
+  }
+}
+
+async function confirmAddParsedConstraint() {
+  const resultDiv = document.getElementById('ai-parse-result');
+  const parsed = resultDiv._parsed;
+  if (!parsed) return;
+  const body = { key: parsed.key, label: parsed.label, params: parsed.params, note: parsed.note };
+  const res = await fetch('/constraints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert('新增失敗'); return; }
+  const newC = await res.json();
+  _constraintsCache.push(newC);
+  document.getElementById('add-constraint-form').style.display = 'none';
+  renderConstraintPanel(_constraintsCache);
+}
+
+async function confirmAddMemoConstraint(text) {
+  const body = { key: `memo_${Date.now()}`, label: text.slice(0, 30), params: {}, note: text };
+  const res = await fetch('/constraints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert('新增失敗'); return; }
+  const newC = await res.json();
+  _constraintsCache.push(newC);
+  document.getElementById('add-constraint-form').style.display = 'none';
+  renderConstraintPanel(_constraintsCache);
+}
