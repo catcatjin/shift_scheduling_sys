@@ -195,6 +195,13 @@ BUILTIN_CONSTRAINTS = [
         "params": '{"target": 2, "penalty": 3}',
         "default_params": '{"target": 2, "penalty": 3}',
     },
+    {
+        "key": "soft_shift_continuity",
+        "label": "班別連續性：盡量讓每人整期集中在同一班別（違反每天加懲罰分）",
+        "group_type": "soft",
+        "params": '{"penalty": 3}',
+        "default_params": '{"penalty": 3}',
+    },
 ]
 
 

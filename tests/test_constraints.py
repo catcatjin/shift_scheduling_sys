@@ -18,15 +18,16 @@ def fresh_db():
     yield
 
 
-def test_get_constraints_returns_8_builtins():
-    """GET /constraints 應回傳 8 條內建規則"""
+def test_get_constraints_returns_9_builtins():
+    """GET /constraints 應回傳 9 條內建規則"""
     res = client.get("/constraints")
     assert res.status_code == 200
     data = res.json()
-    assert len(data) == 8
+    assert len(data) == 9
     keys = [c["key"] for c in data]
     assert "shift_transition" in keys
     assert "min_staff" in keys
+    assert "soft_shift_continuity" in keys
     assert "soft_weekly_off" in keys
 
 

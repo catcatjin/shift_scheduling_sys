@@ -202,6 +202,29 @@ def solve(period: str, preferences: list[dict], constraints: list[dict] | None =
                 model.add_max_equality(under_rest, [diff, model.new_constant(0)])
                 obj_terms.append(under_rest * soft_penalty)
 
+    # 系統 soft：班別連續性，非主力班別天數加懲罰
+    if _enabled("soft_shift_continuity"):
+        continuity_penalty = _val("soft_shift_continuity", "penalty", 3)
+        WORK_SHIFTS = [SHIFT_MORNING, SHIFT_AFTERNOON, SHIFT_NIGHT]  # 排除休假
+        for e in range(num_employees):
+            # 各班別累計天數
+            counts = [
+                model.new_int_var(0, num_days, f"cnt_{e}_{s}")
+                for s in WORK_SHIFTS
+            ]
+            for i, s in enumerate(WORK_SHIFTS):
+                model.add(counts[i] == sum(work[e, s, d] for d in range(num_days)))
+            # 主力班別天數 = 三者最大值
+            max_count = model.new_int_var(0, num_days, f"max_cnt_{e}")
+            model.add_max_equality(max_count, counts)
+            # 總上班天數
+            total_work = model.new_int_var(0, num_days, f"total_work_{e}")
+            model.add(total_work == sum(counts))
+            # 非主力班別天數 = 總上班天數 - 主力天數
+            non_dominant = model.new_int_var(0, num_days, f"non_dom_{e}")
+            model.add(non_dominant == total_work - max_count)
+            obj_terms.append(non_dominant * continuity_penalty)
+
     if obj_terms:
         model.minimize(sum(obj_terms))
 

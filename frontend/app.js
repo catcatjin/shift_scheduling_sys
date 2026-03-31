@@ -794,6 +794,8 @@ function buildConstraintLabel(c) {
     }
     case 'soft_weekly_off':
       return `每7天區塊建議休假 ≥ ${inp('target', p.target)} 天（未達到加 ${inp('penalty', p.penalty)} 懲罰分）`;
+    case 'soft_shift_continuity':
+      return `班別連續性：非主力班別每天加 ${inp('penalty', p.penalty)} 懲罰分（值越大越集中）`;
     case 'max_monthly_night':
       return `整期每人夜班上限 ≤ ${inp('value', p.value)} 次`;
     default:
