@@ -619,6 +619,14 @@ init();
 
 let _constraintsCache = [];  // 快取，供修改比對用
 
+// 可調整規則中屬於勞基法規定者，key → 法條標籤
+const LABOR_LAW_REFS = {
+  max_consecutive_work:  '勞基法§36',
+  max_consecutive_night: '勞基法§34',
+  min_weekly_off:        '勞基法§36',
+  max_weekly_night:      '勞基法§34',
+};
+
 /** 頁面載入時呼叫：取得規則並渲染面板 */
 async function loadConstraints() {
   const res = await fetch('/constraints');
@@ -730,6 +738,8 @@ function renderConstraintRow(c) {
   if (isMandatory) {
     mandatoryBadge = `<span style="font-size:0.75rem;color:#1864ab;background:#d0ebff;padding:3px 9px;border-radius:4px;font-weight:600;border:1px solid #74c0fc">勞基法 §34</span>
                       <span style="font-size:0.78rem;color:#495057;font-weight:600">🔒 強制</span>`;
+  } else if (LABOR_LAW_REFS[c.key]) {
+    mandatoryBadge = `<span style="font-size:0.75rem;color:#1864ab;background:#d0ebff;padding:3px 9px;border-radius:4px;font-weight:600;border:1px solid #74c0fc">${LABOR_LAW_REFS[c.key]}</span>`;
   }
 
   const checkboxDisabled = isMandatory ? 'disabled' : '';
@@ -806,6 +816,17 @@ async function updateConstraintParam(constraintId, paramName, rawValue) {
   const value = Number(rawValue);
   const c = _constraintsCache.find(x => x.id === constraintId);
   if (!c) return;
+  // 若為勞基法規定，先顯示明確警告
+  if (LABOR_LAW_REFS[c.key]) {
+    const lawRef = LABOR_LAW_REFS[c.key];
+    const defaultStr = formatDefaultParams(c);
+    const ok = confirm(`⚠️ 此規則屬於${lawRef}規定（預設值：${defaultStr}）。\n修改後可能不符合勞基法要求，確定要調整嗎？`);
+    if (!ok) {
+      // 取消：重繪以還原 input 顯示值
+      renderConstraintPanel(_constraintsCache);
+      return;
+    }
+  }
   const newParams = { ...c.params, [paramName]: value };
   const res = await fetch(`/constraints/${constraintId}`, {
     method: 'PATCH',
