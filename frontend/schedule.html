@@ -40,6 +40,23 @@
     <span id="status-badge" style="font-size:0.85rem"></span>
   </div>
 
+  <!-- 規則約束面板 -->
+  <section style="margin-bottom:16px">
+    <div id="constraint-panel" style="border:2px solid #adb5bd;border-radius:8px;overflow:hidden">
+      <!-- 標題列（點擊摺疊） -->
+      <div id="constraint-header"
+           style="background:#e9ecef;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;border-bottom:2px solid #adb5bd"
+           onclick="toggleConstraintPanel()">
+        <span style="font-weight:700;font-size:1rem;color:#212529">📋 規則約束</span>
+        <span id="constraint-summary" style="font-size:0.82rem;color:#495057;font-weight:500">載入中… ▼</span>
+      </div>
+      <!-- 內容區（可摺疊） -->
+      <div id="constraint-body" style="padding:14px 16px;background:#fff">
+        <p style="color:#999;font-size:0.9rem">載入中…</p>
+      </div>
+    </div>
+  </section>
+
   <!-- 偏好格子區 -->
   <section style="margin-bottom:16px">
     <h2 style="font-size:1rem;margin-bottom:8px">偏好與備註</h2>
