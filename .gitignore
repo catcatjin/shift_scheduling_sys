@@ -27,3 +27,10 @@ htmlcov/
 
 # 暫存
 tmp/
+
+# 本地工具設定（不進版控）
+.claude/
+.superpowers/
+
+# 嵌套 repo，暫不納入版控
+shift_scheduling/
